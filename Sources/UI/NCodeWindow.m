@@ -909,8 +909,18 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   NSTextField *title = label(str(group ? r[@"group"] : r[@"title"]), group ? 11 : 13, group);
   title.textColor = group ? self.muted : self.fg;
   title.toolTip = str(r[@"title"]);
-  if (!group)
+  if (!group) {
     title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    // Conversation titles can contain a pasted multiline prompt. Keep the row
+    // title on one line so its second metadata line never gets clipped.
+    NSArray *parts = [title.stringValue componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSMutableArray *words = [NSMutableArray new];
+    for (NSString *part in parts)
+      if (part.length) [words addObject:part];
+    title.stringValue = [words componentsJoinedByString:@" "];
+    title.maximumNumberOfLines = 1;
+    title.identifier = @"NCodeChatRowTitle";
+  }
   title.translatesAutoresizingMaskIntoConstraints = NO;
   [row addSubview:title];
   if (group) {
@@ -926,6 +936,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   icon.ink = self.muted;
   NSTextField *preview = label(@"", 11, NO);
   preview.textColor = self.muted;
+  preview.maximumNumberOfLines = 1;
+  preview.identifier = @"NCodeChatRowMetadata";
   NSString *folder = str(r[@"cwd"]).lastPathComponent;
   NSString *time = @"";
   if ([r[@"updatedAt"] isKindOfClass:NSNumber.class]) {
@@ -948,7 +960,9 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [icon.widthAnchor constraintEqualToConstant:20], [icon.heightAnchor constraintEqualToConstant:20],
     [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:8],
     [title.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-8],
-    [title.topAnchor constraintEqualToAnchor:row.topAnchor constant:10],
+    [title.topAnchor constraintEqualToAnchor:row.topAnchor constant:9],
+    [title.heightAnchor constraintEqualToConstant:18],
+    [preview.heightAnchor constraintEqualToConstant:15],
     [preview.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
     [preview.trailingAnchor constraintEqualToAnchor:title.trailingAnchor],
     [preview.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:3]

@@ -181,6 +181,16 @@ int main(int argc, const char **argv) { @autoreleasepool {
         [fresh performClick:nil]; REQUIRE([[w valueForKey:@"welcome"] isHidden]==NO,@"New session returns to welcome");
         NSArray *rows=[w valueForKey:@"rows"];NSUInteger row=[rows indexOfObjectPassingTest:^BOOL(NSDictionary *r,NSUInteger i,BOOL *stop){return [r[@"id"] isEqual:@"ncode-e2e-session"];}];
         REQUIRE(row!=NSNotFound,@"History shows original session");
+        NSView *historyCell=[table viewAtColumn:0 row:(NSInteger)row makeIfNecessary:YES];
+        [historyCell layoutSubtreeIfNeeded];
+        NSTextField *rowTitle=nil,*rowMetadata=nil;
+        for(NSView *sub in historyCell.subviews){
+            if([sub.identifier isEqual:@"NCodeChatRowTitle"])rowTitle=(NSTextField *)sub;
+            if([sub.identifier isEqual:@"NCodeChatRowMetadata"])rowMetadata=(NSTextField *)sub;
+        }
+        REQUIRE(rowTitle && rowMetadata && ![rowTitle.stringValue containsString:@"\n"] &&
+          rowMetadata.stringValue.length && NSContainsRect(NSInsetRect(historyCell.bounds,-1,-1),rowTitle.frame) &&
+          NSContainsRect(NSInsetRect(historyCell.bounds,-1,-1),rowMetadata.frame),@"Multiline prompt does not clip sidebar metadata");
         [table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
         REQUIRE(Wait(^BOOL{return [NSFileManager.defaultManager fileExistsAtPath:[[proj URLByAppendingPathComponent:@".read-after-resume"] path]] && send.enabled && [chat.string containsString:@"Часть первая: четыре."];}),@"Reopen row → resume/read");
         REQUIRE(PickModel(w,modelButton,@"",prefs),@"Select CLI default using composer menu");

@@ -13,7 +13,7 @@
 ![AppKit](https://img.shields.io/badge/UI-native%20AppKit-a3a6b0?style=flat-square)
 ![Codex CLI](https://img.shields.io/badge/Codex%20CLI-0.180.0-35b88f?style=flat-square)
 
-[**Download NCode 1.2**](https://github.com/gusinnow-arch/NCode/releases/tag/v1.2.0) · [Инструкция / Build guide](BUILD.md) · [Codex CLI for legacy Macs](https://github.com/gusinnow-arch/NCode-Codex/tree/fix/high-sierra-0180)
+[**Download NCode 1.2.1**](https://github.com/gusinnow-arch/NCode/releases/tag/v1.2.1) · [Инструкция / Build guide](BUILD.md) · [Codex CLI for legacy Macs](https://github.com/gusinnow-arch/NCode-Codex/tree/fix/high-sierra-0180)
 
 </div>
 
@@ -32,7 +32,7 @@ NCode is a native graphical shell for an installed Codex CLI. Work in a familiar
 
 ## Screenshots
 
-Actual AppKit windows captured during automated UI tests using synthetic local messages. The screenshots below show the actual preceding 1.1 build; the new 1.2 captures will be refreshed after CI.
+Actual AppKit windows captured during automated UI tests using synthetic local messages. The screenshots below are real native CI windows from NCode 1.2. The account and model names and percentages visible in the screenshots are synthetic test data; the installed app uses your Codex account.
 
 <div align="center">
 
