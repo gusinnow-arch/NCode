@@ -31,3 +31,6 @@ The active session uses the same cyan accent as a user message, and the top sear
 
 ## 1.2.3 monochrome account and navigation
 Both remaining-quota arcs share white ink in dark mode (dark charcoal in light mode), preserving separate 5-hour and weekly tracks and unknown states. The account percentages are larger, and the header navigation uses neutral backgrounds and monochrome icons. Rate badge tests verify the theme-aware neutral foreground.
+
+## 1.2.4 focused workspace
+Removed duplicate header model selector, welcome suggestions and duplicate workspace labels. Model selection remains in the composer; header navigation is icon-only with accessible labels and tooltips, and the folder remains visible. Existing stream, stop, history and account tests continue to exercise the actual controls.

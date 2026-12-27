@@ -390,15 +390,15 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 @property(strong) NCodeSettings *prefs;
 @property(strong) NCodeHistory *history;
 @property(strong) NCLayout *root, *side, *main, *composerBox;
-@property(strong) NSTextField *brand, *welcome, *subhead, *status, *sessionLabel, *hint, *historyHeading,
-    *sideEmpty, *keyHint, *contextHint;
+@property(strong) NSTextField *brand, *welcome, *status, *sessionLabel, *hint, *historyHeading,
+    *sideEmpty;
 @property(strong) NCMark *brandMark, *welcomeMark;
-@property(strong) NSTextField *brandSub, *historyCount, *emptySub, *sidebarStatus;
+@property(strong) NSTextField *historyCount, *emptySub, *sidebarStatus;
 @property(strong) NSView *searchFrame, *footerDivider, *sidebarDot;
 @property(strong) NCSideIcon *plusIcon, *renameIcon, *settingsIcon, *toggleIcon, *headerSearchIcon;
 @property BOOL refreshingRows, toggleInFlight, searchFocusPending;
 @property(strong) NSView *headerLine, *sideLine, *composerShadow, *stateDot;
-@property(strong) NSButton *modelButton, *headerModel;
+@property(strong) NSButton *modelButton;
 @property(strong) NCodeSnowView *snow;
 @property(strong) NCodeRateBadge *rateBadge;
 @property NSUInteger accountRevision;
@@ -406,7 +406,6 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 @property BOOL rateRefreshPending;
 @property(strong) CAGradientLayer *mainGradient, *sideGradient;
 @property BOOL modelListDone;
-@property(strong) NSArray<NSButton *> *suggestions;
 @property(strong) NSSearchField *search;
 @property(strong, getter=sessionCreationButton) NSButton *newButton;
 @property(strong, getter=codeCopyButton) NSButton *copyButton;
@@ -545,7 +544,6 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [weak frames];
   };
   self.brand = label(@"Codex NCode", 17, YES);
-  self.brandSub = label(@"", 11, NO);
   self.historyCount = label(@"", 11, YES);
   self.historyCount.alignment = NSTextAlignmentRight;
   self.emptySub = label(@"", 11, NO);
@@ -590,7 +588,7 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
   self.listScroll = [self scroll:self.table];
   for (NSView *v in @[
-         self.brandMark,      self.brand,        self.brandSub,       self.newButton,     self.plusIcon,
+         self.brandMark,      self.brand,        self.newButton,     self.plusIcon,
          self.searchFrame,    self.search,       self.historyHeading, self.historyCount,  self.listScroll,
          self.sideEmpty,      self.emptySub,     self.footerDivider,  self.renameButton,  self.renameIcon,
          self.settingsButton, self.settingsIcon, self.sidebarDot,     self.sidebarStatus, self.rateBadge
@@ -615,23 +613,11 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.welcomeMark = [NCMark new];
   self.welcome = label(@"", 34, NO);
   self.welcome.font = [NSFont systemFontOfSize:34 weight:NSFontWeightSemibold];
-  self.subhead = label(@"", 15, NO);
-  self.contextHint = label(@"", 11, NO);
-  self.contextHint.alignment = NSTextAlignmentCenter;
-  self.keyHint = label(@"", 11, NO);
-  self.keyHint.alignment = NSTextAlignmentRight;
   self.modelButton = btn(@"", self, @selector(chooseModel:));
-  self.headerModel = btn(@"", self, @selector(chooseModel:));
   self.modelButton.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
-  self.suggestions = @[
-    btn(@"", self, @selector(suggest:)), btn(@"", self, @selector(suggest:)),
-    btn(@"", self, @selector(suggest:))
-  ];
-  for (NSUInteger i = 0; i < self.suggestions.count; i++)
-    self.suggestions[i].tag = 1000 + i;
   self.stateDot = [NSView new];
   self.composerShadow = [NSView new];
-  self.welcome.alignment = self.subhead.alignment = NSTextAlignmentCenter;
+  self.welcome.alignment = NSTextAlignmentCenter;
   self.chat = [[NCTranscript alloc] initWithFrame:NSMakeRect(0, 0, 400, 40)];
   [self setupText:self.chat editable:NO];
   self.chat.textContainerInset = NSMakeSize(18, 18);
@@ -657,20 +643,17 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   [self.composerBox addSubview:self.hint];
   [self.composerBox addSubview:self.sendButton];
   [self.composerBox addSubview:self.modelButton];
-  [self.composerBox addSubview:self.keyHint];
   [NSNotificationCenter.defaultCenter addObserver:self
                                          selector:@selector(composerChanged:)
                                              name:NSTextDidChangeNotification
                                            object:self.input];
   for (NSView *v in @[
          self.headerLine, self.searchButton, self.headerSearchIcon, self.toggleButton, self.toggleIcon,
-         self.sessionLabel, self.headerModel, self.folderButton, self.chatScroll, self.welcomeMark,
-         self.welcome, self.subhead, self.contextHint, self.copyButton, self.composerShadow, self.composerBox,
+         self.sessionLabel, self.folderButton, self.chatScroll, self.welcomeMark,
+         self.welcome, self.copyButton, self.composerShadow, self.composerBox,
          self.stateDot, self.status, self.spinner
        ])
     [self.main addSubview:v];
-  for (NSButton *b in self.suggestions)
-    [self.main addSubview:b];
   [self.window makeFirstResponder:self.input];
 }
 - (void)frames {
@@ -689,8 +672,7 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.sideLine.hidden = self.collapsed && !self.toggleInFlight;
   self.sideLine.frame = NSMakeRect(S - 1, 0, 1, H);
   self.brandMark.frame = NSMakeRect(17, 19, 40, 40);
-  self.brand.frame = NSMakeRect(68, 18, 164, 24);
-  self.brandSub.frame = NSMakeRect(69, 43, 161, 17);
+  self.brand.frame = NSMakeRect(68, 27, 164, 24);
   self.newButton.frame = NSMakeRect(14, 80, 218, 42);
   self.plusIcon.frame = NSMakeRect(26, 91, 20, 20);
   self.searchFrame.frame = NSMakeRect(14, 135, 218, 35);
@@ -710,27 +692,15 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.sidebarStatus.frame = NSMakeRect(39, H - 34, 190, 20);
   CGFloat G = MAX(24, (M - 760) / 2), CW = M - 2 * G;
   self.headerLine.frame = NSMakeRect(0, 62, M, 1);
-  BOOL compact = M < 550;
   self.searchButton.frame = NSMakeRect(15, 13, 35, 35);
   self.headerSearchIcon.frame = NSMakeRect(23, 21, 19, 19);
-  self.toggleButton.frame = NSMakeRect(57, 13, compact ? 35 : 100, 35);
-  self.toggleIcon.frame = NSMakeRect(compact ? 65 : 67, 21, 19, 19);
-  self.toggleButton.title = compact ? @"" : [self L:@"Чаты" en:@"Chats"];
-  colorButton(self.toggleButton, self.fg);
-  self.headerModel.hidden = M < 710;
-  self.headerModel.frame = NSMakeRect(M - 378, 13, 170, 35);
-  CGFloat titleX = compact ? 105 : 170;
-  self.sessionLabel.frame =
-      NSMakeRect(titleX, 18, MAX(55, M - titleX - (self.headerModel.hidden ? 214 : 393)), 27);
+  self.toggleButton.frame = NSMakeRect(57, 13, 35, 35);
+  self.toggleIcon.frame = NSMakeRect(65, 21, 19, 19);
+  self.sessionLabel.frame = NSMakeRect(108, 18, MAX(55, M - 322), 27);
   self.folderButton.frame = NSMakeRect(M - 199, 13, 181, 35);
-  CGFloat center = MAX(86, H * .31 - 22);
+  CGFloat center = MAX(86, (H - 236) * .46);
   self.welcomeMark.frame = NSMakeRect((M - 62) / 2, center, 62, 62);
-  self.welcome.frame = NSMakeRect(0, center + 81, M, 51);
-  self.subhead.frame = NSMakeRect(12, center + 136, M - 24, 28);
-  self.contextHint.frame = NSMakeRect(12, center + 170, M - 24, 22);
-  CGFloat total = MIN(CW, 560), gap = 10, tile = (total - gap * 2) / 3;
-  for (NSUInteger i = 0; i < self.suggestions.count; i++)
-    self.suggestions[i].frame = NSMakeRect((M - total) / 2 + i * (tile + gap), center + 211, tile, 38);
+  self.welcome.frame = NSMakeRect(12, center + 81, M - 24, 51);
   self.chatScroll.frame = NSMakeRect(G, 78, CW, MAX(24, H - 268));
   self.copyButton.frame = NSMakeRect(G, H - 184, MIN(160, CW), 26);
   CGFloat composerY = H - 151;
@@ -740,8 +710,6 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.hint.frame = NSMakeRect(22, 18, CW - 44, 29);
   self.modelButton.frame = NSMakeRect(14, 76, MIN(205, CW - 82), 29);
   self.sendButton.frame = NSMakeRect(CW - 54, 70, 42, 38);
-  self.keyHint.frame = NSMakeRect(MAX(15, CW - 250), 80, 190, 20);
-  self.keyHint.hidden = CW < 510;
   self.spinner.frame = NSMakeRect(G, H - 23, 13, 13);
   self.stateDot.frame = NSMakeRect(G + 4, H - 21, 8, 8);
   self.status.frame = NSMakeRect(G + 22, H - 27, CW - 22, 20);
@@ -751,25 +719,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 }
 - (void)updateEmptyState {
   BOOL filled = self.messages.count > 0;
-  self.welcomeMark.hidden = self.welcome.hidden = self.subhead.hidden = self.contextHint.hidden = filled;
-  for (NSButton *b in self.suggestions)
-    b.hidden = filled || self.main.bounds.size.height < 660 || self.main.bounds.size.width < 530;
+  self.welcomeMark.hidden = self.welcome.hidden = filled;
   self.chatScroll.hidden = !filled;
-}
-- (void)suggest:(NSButton *)sender {
-  NSArray *templates = @[
-    [self L:@"Изучи структуру моего проекта и кратко опиши, как он устроен."
-         en:@"Explore my project and briefly explain how it works."],
-    [self L:@"Найди потенциальные ошибки в проекте и предложи исправления."
-         en:@"Review the project for potential bugs and suggest fixes."],
-    [self L:@"Предложи план для следующего улучшения проекта."
-         en:@"Suggest a plan for the next project improvement."]
-  ];
-  if (sender.tag >= 1000 && sender.tag < 1003) {
-    self.input.string = templates[sender.tag - 1000];
-    [self composerChanged:nil];
-    [self.window makeFirstResponder:self.input];
-  }
 }
 - (void)restyle {
   BOOL d = self.dark;
@@ -804,9 +755,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.searchFrame.layer.borderWidth = 1;
   self.searchFrame.layer.borderColor = (d ? rgb(0x383B40) : rgb(0xCED7E4)).CGColor;
   paint(self.footerDivider, d ? rgb(0x32353A) : rgb(0xD5DDE9), 0);
-  self.brandSub.textColor = self.historyCount.textColor = self.emptySub.textColor =
+  self.historyCount.textColor = self.emptySub.textColor =
       self.sidebarStatus.textColor = self.muted;
-  self.brandSub.stringValue = [self L:@"Рабочее пространство" en:@"Developer workspace"];
   self.emptySub.stringValue = [self L:@"Начни новый разговор с Codex" en:@"Start a new chat with Codex"];
   self.plusIcon.ink = NSColor.whiteColor;
   self.renameIcon.ink = self.fg;
@@ -817,36 +767,17 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   paint(self.sendButton, d ? rgb(0x00A8EF) : rgb(0x375E9B), 13);
   paint(self.folderButton, d ? rgb(0x25272B) : rgb(0xE5ECF7), 10);
   paint(self.modelButton, d ? rgb(0x32353A) : rgb(0xEDF2F9), 9);
-  paint(self.headerModel, d ? rgb(0x222C38) : rgb(0xE5EEFB), 10);
-  self.headerModel.layer.borderWidth = .75;
-  self.headerModel.layer.borderColor = (d ? rgb(0x354A61) : rgb(0xCDDAEC)).CGColor;
-  self.headerModel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
   paint(self.settingsButton, d ? rgb(0x24262A) : rgb(0xE1E9F6), 10);
   self.brandMark.dark = self.welcomeMark.dark = d;
   [self.brandMark setNeedsDisplay:YES];
   [self.welcomeMark setNeedsDisplay:YES];
   ((NCTranscript *)self.chat).dark = d;
-  self.historyHeading.textColor = self.sideEmpty.textColor = self.contextHint.textColor =
-      self.keyHint.textColor = self.muted;
+  self.historyHeading.textColor = self.sideEmpty.textColor = self.muted;
   self.historyHeading.stringValue = [self L:@"ИСТОРИЯ" en:@"HISTORY"];
   self.sideEmpty.stringValue = [self L:@"Пока нет сессий" en:@"No sessions yet"];
   self.sideEmpty.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
-  self.keyHint.stringValue = @"Shift + ↵";
-  NSArray *names = @[
-    [self L:@"⌘  Изучить проект" en:@"⌘  Explore project"], [self L:@"◇  Найти ошибки" en:@"◇  Review code"],
-    [self L:@"↗  Составить план" en:@"↗  Make a plan"]
-  ];
-  for (NSUInteger i = 0; i < self.suggestions.count; i++) {
-    NSButton *b = self.suggestions[i];
-    b.title = names[i];
-    b.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
-    paint(b, d ? rgb(0x202226) : rgb(0xEEF3FA), 10);
-    b.layer.borderWidth = 1;
-    b.layer.borderColor = (d ? rgb(0x3A3D42) : rgb(0xD7E1F0)).CGColor;
-    colorButton(b, self.fg);
-  }
   self.brand.textColor = self.welcome.textColor = self.sessionLabel.textColor = self.fg;
-  self.status.textColor = self.subhead.textColor = self.muted;
+  self.status.textColor = self.muted;
   self.chat.textColor = self.input.textColor = self.fg;
   self.input.insertionPointColor = self.fg;
   self.input.font = [NSFont systemFontOfSize:self.prefs.fontSize];
@@ -856,7 +787,6 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.input.toolTip = [self L:@"Enter: отправить. Shift+Enter: новая строка."
                             en:@"Enter to send. Shift+Enter for a new line."];
   [self refreshGreeting];
-  self.subhead.stringValue = [self L:@"Что будем создавать сегодня?" en:@"What shall we build today?"];
   self.search.placeholderString = [self L:@"Поиск по истории" en:@"Search history"];
   self.newButton.title = [self L:@"Новая сессия" en:@"New session"];
   self.newButton.font = [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
@@ -907,18 +837,14 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.sendButton.enabled =
       self.ready && !self.loading && !self.stopPending && (!self.sid.length || self.resumed);
   self.settingsButton.enabled = !self.busy && !self.loading;
-  self.modelButton.enabled = self.headerModel.enabled = self.settingsButton.enabled;
+  self.modelButton.enabled = self.settingsButton.enabled;
   NSString *shown = self.prefs.modelID.length && [self.models containsObject:self.prefs.modelID]
                         ? self.prefs.modelID
                         : [self L:@"Модель Codex" en:@"Codex model"];
-  self.modelButton.title = self.headerModel.title = [shown stringByAppendingString:@"  ⌄"];
-  self.modelButton.toolTip = self.headerModel.toolTip = [self L:@"Выбрать модель для следующего запроса"
+  self.modelButton.title = [shown stringByAppendingString:@"  ⌄"];
+  self.modelButton.toolTip = [self L:@"Выбрать модель для следующего запроса"
                                                              en:@"Choose the model for the next request"];
   colorButton(self.modelButton, self.fg);
-  colorButton(self.headerModel, self.fg);
-  self.contextHint.stringValue =
-      [NSString stringWithFormat:@"%@: %@", [self L:@"Рабочая папка" en:@"Workspace"],
-                                 self.cwd.lastPathComponent.length ? self.cwd.lastPathComponent : @"/"];
   paint(self.stateDot, self.ready ? rgb(0x75C6A0) : rgb(0x8B99AF), 4);
   self.stateDot.hidden = self.busy || self.loading;
   self.folderButton.title = [NSString
@@ -1095,7 +1021,7 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [self openSession:r];
 }
 - (void)updateChatsToggle {
-  self.toggleButton.title = NSWidth(self.main.bounds) < 550 ? @"" : [self L:@"Чаты" en:@"Chats"];
+  self.toggleButton.title = @"";
   self.toggleButton.toolTip = self.collapsed ? [self L:@"Показать чаты (⌘⇧B)" en:@"Show chats (⌘⇧B)"]
                                              : [self L:@"Скрыть чаты (⌘⇧B)" en:@"Hide chats (⌘⇧B)"];
   [self.toggleButton setAccessibilityLabel:self.collapsed ? [self L:@"Показать чаты" en:@"Show chats"]
