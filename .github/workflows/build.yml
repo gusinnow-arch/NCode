@@ -1,0 +1,75 @@
+name: NCode · Intel macOS
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Resources/**'
+      - 'scripts/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ncode-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: test "$(uname -m)" = x86_64 && bash scripts/build.sh
+      - name: Native storage, transport and UI end-to-end tests
+        run: |
+          mkdir -p build/previews
+          NCODE_TEST_SCREENSHOTS="$PWD/build/previews" bash Tests/test.sh
+      - name: Package verified app and full source
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent build/NCode.app build/NCode-macOS-Intel.zip
+          zip -q -r build/NCode-1.0-Source.zip Sources Resources Tests scripts ci docs .github README.md BUILD.md QA.md Build-and-Open.command LICENSE
+          unzip -tq build/NCode-1.0-Source.zip
+          unzip -Z1 build/NCode-1.0-Source.zip | grep -Fxq Sources/UI/NCodeWindow.m
+          cd build
+          shasum -a 256 NCode-macOS-Intel.zip NCode-1.0-Source.zip > SHA256.txt
+          shasum -a 256 -c SHA256.txt
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: NCode-macOS-Intel
+          path: |
+            build/NCode-macOS-Intel.zip
+            build/NCode-1.0-Source.zip
+            build/SHA256.txt
+            build/previews/*.png
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: NCode-macOS-Intel
+          path: release
+      - name: Publish NCode 1.0.0 after successful tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c SHA256.txt
+          tag=v1.0.0
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2; exit 1
+          fi
+          assets=(NCode-macOS-Intel.zip NCode-1.0-Source.zip SHA256.txt)
+          for pic in previews/start.png previews/transcript.png; do
+            if [[ -s "$pic" ]]; then assets+=("$pic"); fi
+          done
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "NCode 1.0 · Intel macOS" --notes "Native AppKit frontend for an installed Codex CLI. Built for Intel x86_64 with macOS 10.13 deployment target. Native tests run on a modern Intel macOS CI runner using synthetic local fixtures; physical High Sierra and live account model access remain unverified. No sudo, no bundled credentials. CLI backport is a separate project." "${assets[@]}"
