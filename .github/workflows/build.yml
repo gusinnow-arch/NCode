@@ -30,18 +30,22 @@ jobs:
       - name: Package verified app and full source
         run: |
           ditto -c -k --sequesterRsrc --keepParent build/NCode.app build/NCode-macOS-Intel.zip
-          zip -q -r build/NCode-1.0-Source.zip Sources Resources Tests scripts ci docs .github README.md BUILD.md QA.md Build-and-Open.command LICENSE
-          unzip -tq build/NCode-1.0-Source.zip
-          unzip -Z1 build/NCode-1.0-Source.zip | grep -Fxq Sources/UI/NCodeWindow.m
+          version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf '%s\n' "$version" > build/VERSION.txt
+          zip -q -r "build/NCode-${version}-Source.zip" Sources Resources Tests scripts ci docs .github README.md BUILD.md QA.md Build-and-Open.command LICENSE
+          unzip -tq "build/NCode-${version}-Source.zip"
+          unzip -Z1 "build/NCode-${version}-Source.zip" | grep -Fxq Sources/UI/NCodeWindow.m
           cd build
-          shasum -a 256 NCode-macOS-Intel.zip NCode-1.0-Source.zip > SHA256.txt
+          shasum -a 256 NCode-macOS-Intel.zip "NCode-${version}-Source.zip" > SHA256.txt
           shasum -a 256 -c SHA256.txt
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         with:
           name: NCode-macOS-Intel
           path: |
             build/NCode-macOS-Intel.zip
-            build/NCode-1.0-Source.zip
+            build/NCode-*-Source.zip
+            build/VERSION.txt
             build/SHA256.txt
             build/previews/*.png
           if-no-files-found: error
@@ -57,19 +61,21 @@ jobs:
         with:
           name: NCode-macOS-Intel
           path: release
-      - name: Publish NCode 1.0.0 after successful tests
+      - name: Publish NCode version after successful tests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cd release
           sha256sum -c SHA256.txt
-          tag=v1.0.0
+          version="$(cat VERSION.txt)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite." >&2; exit 1
           fi
-          assets=(NCode-macOS-Intel.zip NCode-1.0-Source.zip SHA256.txt)
+          assets=(NCode-macOS-Intel.zip "NCode-${version}-Source.zip" SHA256.txt)
           for pic in previews/start.png previews/transcript.png; do
             if [[ -s "$pic" ]]; then assets+=("$pic"); fi
           done
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "NCode 1.0 · Intel macOS" --notes "Native AppKit frontend for an installed Codex CLI. Built for Intel x86_64 with macOS 10.13 deployment target. Native tests run on a modern Intel macOS CI runner using synthetic local fixtures; physical High Sierra and live account model access remain unverified. No sudo, no bundled credentials. CLI backport is a separate project." "${assets[@]}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "NCode ${version} · Intel macOS" --notes "Native AppKit frontend for an installed Codex CLI. Redesigned graphite interface: blue user bubbles, charcoal Codex replies, code/diff panels, and improved composer. Built for Intel x86_64 with macOS 10.13 deployment target. Native tests run on a modern Intel macOS CI runner using synthetic local fixtures; physical High Sierra and live account model access remain unverified. No sudo, no bundled credentials. CLI backport is a separate project." "${assets[@]}"

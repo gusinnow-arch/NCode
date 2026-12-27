@@ -3,6 +3,7 @@
 #import "NCodeSettings.h"
 #import "NCodeHistory.h"
 #import <stdlib.h>
+#import <math.h>
 
 // Observe actual AppKit controls; send clicks through their wired targets/actions.
 // No app-server calls are made by this test: those must come from the production UI.
@@ -26,6 +27,55 @@ static void Snapshot(NSView *view, NSString *name) {
         [data writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
     } @catch(NSException *e) { NSLog(@"Optional snapshot skipped: %@",e.reason); }
 }
+
+// These metrics are produced by the visible transcript renderer itself, not a second model.
+@interface NSTextView (NCodePanelMetrics)
+- (NSRect)panelRectForRange:(NSRange)range;
+- (NSColor *)panelColorForRole:(NSString *)role;
+@end
+
+static NSRange PanelRange(NSTextView *chat, NSString *role, NSString *fragment) {
+    NSRange hit=[chat.string rangeOfString:fragment];
+    if(hit.location==NSNotFound || !chat.textStorage.length)return NSMakeRange(NSNotFound,0);
+    NSRange range=NSMakeRange(0,0);
+    id stored=[chat.textStorage attribute:@"NCodePanelRole" atIndex:hit.location longestEffectiveRange:&range inRange:NSMakeRange(0,chat.textStorage.length)];
+    if(![stored isEqual:role] || NSMaxRange(hit)>NSMaxRange(range))return NSMakeRange(NSNotFound,0);
+    return range;
+}
+static BOOL NearRGB(NSColor *color, CGFloat r,CGFloat g,CGFloat b,CGFloat tolerance) {
+    color=[color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    return color && fabs(color.redComponent-r)<=tolerance && fabs(color.greenComponent-g)<=tolerance &&
+        fabs(color.blueComponent-b)<=tolerance && color.alphaComponent>.95;
+}
+static BOOL Panels(NSTextView *chat, NSString *assistantFragment, BOOL requireOnScreen) {
+    if(![chat respondsToSelector:@selector(panelRectForRange:)] || ![chat respondsToSelector:@selector(panelColorForRole:)] ||
+       !chat.window || chat.isHiddenOrHasHiddenAncestor)return NO;
+    [chat.window.contentView layoutSubtreeIfNeeded];
+    [chat.layoutManager ensureLayoutForTextContainer:chat.textContainer];
+    NSRange u=PanelRange(chat,@"user",@"Проверка:"),a=PanelRange(chat,@"assistant",assistantFragment);
+    if(u.location==NSNotFound || a.location==NSNotFound)return NO;
+    NSRect user=[chat panelRectForRange:u], assistant=[chat panelRectForRange:a];
+    const CGFloat edge=10;
+    BOOL geometry=NSWidth(user)>35 && NSHeight(user)>22 && NSWidth(assistant)>35 && NSHeight(assistant)>22 &&
+      NSMinX(user)>NSMinX(assistant)+edge && NSMaxX(user)>NSMaxX(assistant)+edge &&
+      NSMinY(user)<NSMinY(assistant) && NSMaxY(user)<=NSMinY(assistant)+1 &&
+      NSMinX(assistant)>=NSMinX(chat.bounds)-1 && NSMaxX(user)<=NSMaxX(chat.bounds)+1 &&
+      NSMaxX(assistant)<=NSMaxX(chat.bounds)+1 && NSMinX(user)>=NSMinX(chat.bounds)-1;
+    BOOL color=NearRGB([chat panelColorForRole:@"user"],0,168./255.,239./255.,.05) &&
+      NearRGB([chat panelColorForRole:@"assistant"],36./255.,36./255.,36./255.,.045);
+    NSRange textHit=[chat.string rangeOfString:assistantFragment];
+    NSColor *ink=[chat.textStorage attribute:NSForegroundColorAttributeName atIndex:textHit.location effectiveRange:NULL];
+    ink=[ink colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    BOOL contrast=ink && MIN(ink.redComponent,MIN(ink.greenComponent,ink.blueComponent))>=.83 && ink.alphaComponent>.95;
+    // Do not test a hidden shadow view; scroll the real transcript into view when
+    // later command/diff panels fill the viewport.
+    if(requireOnScreen && !(NSIntersectsRect(user,chat.visibleRect)&&NSIntersectsRect(assistant,chat.visibleRect)))
+        [chat scrollRectToVisible:NSUnionRect(user,assistant)];
+    BOOL visible=!requireOnScreen || (NSIntersectsRect(user,chat.visibleRect)&&NSIntersectsRect(assistant,chat.visibleRect));
+    if(!geometry || !color || !visible) NSLog(@"Panel geometry/color: user %@, assistant %@, document %@, visible %@, geometry %d, color %d, visible %d",NSStringFromRect(user),NSStringFromRect(assistant),NSStringFromRect(chat.bounds),NSStringFromRect(chat.visibleRect),geometry,color,visible);
+    return geometry && color && contrast && visible;
+}
+
 #define REQUIRE(expr,note) do { if(!(expr)) { NSLog(@"FAIL: %@ (UI status: %@)",note,[[w valueForKey:@"status"] stringValue]); return 1; } } while(0)
 
 int main(int argc, const char **argv) { @autoreleasepool {
@@ -53,13 +103,22 @@ int main(int argc, const char **argv) { @autoreleasepool {
         Snapshot(w.window.contentView,@"start.png");
         input.string=@"Проверка: \"$HOME\"\n2+2?";[send performClick:nil];
         REQUIRE(Wait(^BOOL{return [chat.string containsString:@"Часть первая"];}),@"First partial delta renders before final reply");
+        REQUIRE(Panels(chat,@"Часть первая",YES),@"Visible delta in left graphite bubble; user right cyan bubble");
         REQUIRE(![chat.string containsString:@": четыре."] && [send.title isEqual:@"■"],@"Still generating");
         REQUIRE(Mark(proj,@".saw-first-delta"),@"Acknowledge rendered delta");
         REQUIRE(Wait(^BOOL{return [chat.string containsString:@"Часть первая: четыре."] && [send.title isEqual:@"↑"];}),@"Completed streamed reply");
         REQUIRE([chat.string containsString:@"+четыре"] && [chat.string containsString:@"fixture output"],@"Diff and command output");
         NSArray *saved=[[[[NCodeHistory alloc] initWithDirectory:store] sessionForID:@"ncode-e2e-session"] objectForKey:@"messages"];
         REQUIRE([saved count]>=3,@"Saved transcript reopened from disk");
+
+        REQUIRE(Panels(chat,@"Часть первая: четыре.",YES),@"Final bubbles have correct text, alignment, colors and bounds");
         Snapshot(w.window.contentView,@"transcript.png");
+        NSRect wide=w.window.frame;
+        [w.window setContentSize:NSMakeSize(680,460)];
+        REQUIRE(Wait(^BOOL{return Panels(chat,@"Часть первая: четыре.",NO);}),@"Narrow window keeps bubble bounds and alignment");
+        Snapshot(w.window.contentView,@"transcript-compact.png");
+        [w.window setFrame:wide display:YES];
+        [w.window.contentView layoutSubtreeIfNeeded];
         [fresh performClick:nil]; REQUIRE([[w valueForKey:@"welcome"] isHidden]==NO,@"New session returns to welcome");
         NSArray *rows=[w valueForKey:@"rows"];NSUInteger row=[rows indexOfObjectPassingTest:^BOOL(NSDictionary *r,NSUInteger i,BOOL *stop){return [r[@"id"] isEqual:@"ncode-e2e-session"];}];
         REQUIRE(row!=NSNotFound,@"History shows original session");

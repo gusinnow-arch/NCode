@@ -38,6 +38,143 @@ static void colorButton(NSButton *b, NSColor *c) {
                                         NSParagraphStyleAttributeName : ps
                                       }];
 }
+static NSColor *rgb(unsigned int value) {
+  return [NSColor colorWithCalibratedRed:((value >> 16) & 255) / 255.0
+                                   green:((value >> 8) & 255) / 255.0
+                                    blue:(value & 255) / 255.0
+                                   alpha:1];
+}
+@interface NCMark : NSView
+@property BOOL dark;
+@end
+@implementation NCMark
+- (BOOL)isFlipped {
+  return YES;
+}
+- (void)drawRect:(NSRect)dirty {
+  CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
+  NSRect tile = NSInsetRect(self.bounds, 1, 1);
+  NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:tile xRadius:w * .28 yRadius:w * .28];
+  NSGradient *gradient = [[NSGradient alloc] initWithStartingColor:self.dark ? rgb(0x303E59) : rgb(0xDFE8FA)
+                                                       endingColor:self.dark ? rgb(0x202B3F) : rgb(0xC6D9F8)];
+  [gradient drawInBezierPath:path angle:65];
+  [(self.dark ? rgb(0x657894) : rgb(0xA9BDDF)) setStroke];
+  path.lineWidth = 1;
+  [path stroke];
+  NSBezierPath *glyph = [NSBezierPath bezierPath];
+  glyph.lineCapStyle = NSRoundLineCapStyle;
+  glyph.lineJoinStyle = NSRoundLineJoinStyle;
+  glyph.lineWidth = MAX(1.7, w * .045);
+  [glyph moveToPoint:NSMakePoint(w * .38, h * .30)];
+  [glyph lineToPoint:NSMakePoint(w * .23, h * .50)];
+  [glyph lineToPoint:NSMakePoint(w * .38, h * .70)];
+  [glyph moveToPoint:NSMakePoint(w * .62, h * .30)];
+  [glyph lineToPoint:NSMakePoint(w * .77, h * .50)];
+  [glyph lineToPoint:NSMakePoint(w * .62, h * .70)];
+  [glyph moveToPoint:NSMakePoint(w * .55, h * .29)];
+  [glyph lineToPoint:NSMakePoint(w * .45, h * .71)];
+  [(self.dark ? rgb(0xD6E4FF) : rgb(0x32568A)) setStroke];
+  [glyph stroke];
+}
+@end
+static NSString *const NCPanelRole = @"NCodePanelRole";
+@interface NCTranscript : NSTextView
+@property BOOL dark;
+- (NSColor *)panelColorForRole:(NSString *)role;
+- (NSRect)panelRectForRange:(NSRange)range;
+@end
+@implementation NCTranscript
+- (NSColor *)panelColorForRole:(NSString *)role {
+  if ([role isEqual:@"user"])
+    return self.dark ? rgb(0x00A8EF) : rgb(0x087FC5);
+  if ([role isEqual:@"assistant"])
+    return self.dark ? rgb(0x252525) : rgb(0xFFFFFF);
+  return self.dark ? rgb(0x1B1E24) : rgb(0xEDF2F9);
+}
+- (NSRect)panelRectForRange:(NSRange)range {
+  NSLayoutManager *lm = self.layoutManager;
+  NSTextContainer *tc = self.textContainer;
+  if (!range.length || NSMaxRange(range) > self.textStorage.length)
+    return NSZeroRect;
+  if (range.length > 1 &&
+      [[self.textStorage.string substringWithRange:NSMakeRange(NSMaxRange(range) - 1, 1)] isEqual:@"\n"])
+    range.length--;
+  NSRange glyphs = [lm glyphRangeForCharacterRange:range actualCharacterRange:NULL];
+  if (!glyphs.length)
+    return NSZeroRect;
+  [lm ensureLayoutForGlyphRange:glyphs];
+  __block NSRect used = NSZeroRect;
+  [lm enumerateLineFragmentsForGlyphRange:glyphs
+                               usingBlock:^(NSRect line, NSRect lineUsed, NSTextContainer *container,
+                                            NSRange lineGlyphs, BOOL *stop) {
+                                 NSRange actual = NSIntersectionRange(glyphs, lineGlyphs);
+                                 if (!actual.length)
+                                   return;
+                                 NSRect glyphBounds = [lm boundingRectForGlyphRange:actual
+                                                                    inTextContainer:tc];
+                                 // For right-aligned wrapped text, line fragment's usable area can
+                                 // include the left indent; exact glyph bounds prevent wide capsules.
+                                 if (!NSIsEmptyRect(glyphBounds))
+                                   used = NSIsEmptyRect(used) ? glyphBounds : NSUnionRect(used, glyphBounds);
+                               }];
+  if (NSIsEmptyRect(used))
+    return NSZeroRect;
+  NSPoint origin = self.textContainerOrigin;
+  NSRect panel = NSOffsetRect(NSInsetRect(used, -14, -9), origin.x, origin.y);
+  return NSIntersectionRect(panel, NSInsetRect(self.bounds, 3, 0));
+}
+- (void)drawRect:(NSRect)rect {
+  NSLayoutManager *lm = self.layoutManager;
+  NSTextContainer *tc = self.textContainer;
+  NSPoint origin = self.textContainerOrigin;
+  NSRange chars =
+      [lm characterRangeForGlyphRange:[lm glyphRangeForBoundingRect:NSInsetRect(NSOffsetRect(rect, -origin.x,
+                                                                                             -origin.y),
+                                                                                0, -20)
+                                                    inTextContainer:tc]
+                     actualGlyphRange:NULL];
+  if (chars.length) {
+    [self.textStorage enumerateAttribute:NCPanelRole
+                                 inRange:chars
+                                 options:0
+                              usingBlock:^(id role, NSRange range, BOOL *stop) {
+                                if (!role)
+                                  return;
+                                NSRange entire;
+                                [self.textStorage attribute:NCPanelRole
+                                                    atIndex:range.location
+                                      longestEffectiveRange:&entire
+                                                    inRange:NSMakeRange(0, self.textStorage.length)];
+                                NSRect panel = [self panelRectForRange:entire];
+                                if (NSIsEmptyRect(panel))
+                                  return;
+                                NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:panel
+                                                                                     xRadius:20
+                                                                                     yRadius:20];
+                                [[self panelColorForRole:role] setFill];
+                                [path fill];
+                                if (![role isEqual:@"user"] && ![role isEqual:@"assistant"]) {
+                                  [(self.dark ? rgb(0x373D46) : rgb(0xD4DEEC)) setStroke];
+                                  path.lineWidth = .75;
+                                  [path stroke];
+                                }
+                              }];
+  }
+  [super drawRect:rect];
+}
+@end
+@interface NCRow : NSTableRowView
+@property BOOL dark;
+@end
+@implementation NCRow
+- (void)drawSelectionInRect:(NSRect)dirtyRect {
+  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 2, 2)
+                                                    xRadius:8
+                                                    yRadius:8];
+  [(self.dark ? rgb(0x303B50) : rgb(0xDAE6F9)) setFill];
+  [p fill];
+}
+@end
 @interface NCLayout : NSView
 @property(copy) void (^didLayout)(void);
 @end
@@ -84,7 +221,12 @@ static void colorButton(NSButton *b, NSColor *c) {
 @property(strong) NCodeSettings *prefs;
 @property(strong) NCodeHistory *history;
 @property(strong) NCLayout *root, *side, *main, *composerBox;
-@property(strong) NSTextField *brand, *welcome, *subhead, *status, *sessionLabel, *hint;
+@property(strong) NSTextField *brand, *welcome, *subhead, *status, *sessionLabel, *hint, *historyHeading,
+    *sideEmpty, *keyHint, *contextHint;
+@property(strong) NCMark *brandMark, *welcomeMark;
+@property(strong) NSView *headerLine, *sideLine, *composerShadow, *stateDot;
+@property(strong) NSButton *modelButton;
+@property(strong) NSArray<NSButton *> *suggestions;
 @property(strong) NSSearchField *search;
 @property(strong, getter=sessionCreationButton) NSButton *newButton;
 @property(strong, getter=codeCopyButton) NSButton *copyButton;
@@ -114,10 +256,10 @@ static void colorButton(NSButton *b, NSColor *c) {
   return ![self.prefs.theme isEqual:@"light"];
 }
 - (NSColor *)fg {
-  return gray(self.dark ? .93 : .12);
+  return self.dark ? rgb(0xF5F5F7) : rgb(0x22334E);
 }
 - (NSColor *)muted {
-  return gray(self.dark ? .68 : .33);
+  return self.dark ? rgb(0xA1A7B0) : rgb(0x61758E);
 }
 - (instancetype)init {
   return [self initWithSettings:[NCodeSettings new]
@@ -197,7 +339,7 @@ static void colorButton(NSButton *b, NSColor *c) {
   [self.root addSubview:self.main];
   self.side.translatesAutoresizingMaskIntoConstraints = self.main.translatesAutoresizingMaskIntoConstraints =
       NO;
-  self.sideWidth = [self.side.widthAnchor constraintEqualToConstant:224];
+  self.sideWidth = [self.side.widthAnchor constraintEqualToConstant:246];
   [NSLayoutConstraint activateConstraints:@[
     self.sideWidth, [self.side.leadingAnchor constraintEqualToAnchor:self.root.leadingAnchor],
     [self.side.topAnchor constraintEqualToAnchor:self.root.topAnchor],
@@ -210,16 +352,23 @@ static void colorButton(NSButton *b, NSColor *c) {
   self.root.didLayout = ^{
     [weak frames];
   };
-  self.brand = label(@"Codex NCode", 19, YES);
+  self.brand = label(@"Codex NCode", 17, YES);
+  self.brandMark = [NCMark new];
+  self.historyHeading = label(@"", 11, YES);
+  self.sideEmpty = label(@"", 12, NO);
+  self.sideLine = [NSView new];
+  [self.root addSubview:self.sideLine];
   self.newButton = btn(@"", self, @selector(createSession:));
   self.renameButton = btn(@"", self, @selector(rename:));
   self.settingsButton = btn(@"", self, @selector(settings:));
   self.search = [NSSearchField new];
   self.search.delegate = self;
+  self.search.font = [NSFont systemFontOfSize:13];
   self.table = [NSTableView new];
   self.table.headerView = nil;
   self.table.backgroundColor = NSColor.clearColor;
-  self.table.rowHeight = 34;
+  self.table.rowHeight = 38;
+  self.table.intercellSpacing = NSMakeSize(0, 2);
   self.table.dataSource = self;
   self.table.delegate = self;
   self.table.selectionHighlightStyle = NSTableViewSelectionHighlightStyleRegular;
@@ -227,17 +376,37 @@ static void colorButton(NSButton *b, NSColor *c) {
   [self.table addTableColumn:col];
   self.table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
   self.listScroll = [self scroll:self.table];
-  for (NSView *v in
-       @[ self.brand, self.newButton, self.search, self.listScroll, self.renameButton, self.settingsButton ])
+  for (NSView *v in @[
+         self.brandMark, self.brand, self.newButton, self.search, self.historyHeading, self.listScroll,
+         self.sideEmpty, self.renameButton, self.settingsButton
+       ])
     [self.side addSubview:v];
-  self.toggleButton = btn(@"☰", self, @selector(toggle:));
+  self.toggleButton = btn(@"◫", self, @selector(toggle:));
   self.folderButton = btn(@"", self, @selector(folder:));
-  self.sessionLabel = label(@"", 13, YES);
-  self.welcome = label(@"", 32, YES);
-  self.subhead = label(@"", 14, NO);
+  self.sessionLabel = label(@"", 14, YES);
+  self.headerLine = [NSView new];
+  self.welcomeMark = [NCMark new];
+  self.welcome = label(@"", 34, NO);
+  self.welcome.font = [NSFont systemFontOfSize:34 weight:NSFontWeightSemibold];
+  self.subhead = label(@"", 15, NO);
+  self.contextHint = label(@"", 11, NO);
+  self.contextHint.alignment = NSTextAlignmentCenter;
+  self.keyHint = label(@"", 11, NO);
+  self.keyHint.alignment = NSTextAlignmentRight;
+  self.modelButton = btn(@"", self, @selector(settings:));
+  self.modelButton.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+  self.suggestions = @[
+    btn(@"", self, @selector(suggest:)), btn(@"", self, @selector(suggest:)),
+    btn(@"", self, @selector(suggest:))
+  ];
+  for (NSUInteger i = 0; i < self.suggestions.count; i++)
+    self.suggestions[i].tag = 1000 + i;
+  self.stateDot = [NSView new];
+  self.composerShadow = [NSView new];
   self.welcome.alignment = self.subhead.alignment = NSTextAlignmentCenter;
-  self.chat = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 400, 40)];
+  self.chat = [[NCTranscript alloc] initWithFrame:NSMakeRect(0, 0, 400, 40)];
   [self setupText:self.chat editable:NO];
+  self.chat.textContainerInset = NSMakeSize(18, 18);
   self.chatScroll = [self scroll:self.chat];
   self.copyButton = btn(@"", self, @selector(chooseCodeForCopy:));
   self.status = label(@"", 11, NO);
@@ -254,60 +423,137 @@ static void colorButton(NSButton *b, NSColor *c) {
   };
   self.inputScroll = [self scroll:self.input];
   self.sendButton = btn(@"↑", self, @selector(send:));
-  self.sendButton.font = [NSFont boldSystemFontOfSize:22];
+  self.sendButton.font = [NSFont systemFontOfSize:23 weight:NSFontWeightSemibold];
   [self.composerBox addSubview:self.inputScroll];
   self.hint = [NCHint labelWithString:@""];
   [self.composerBox addSubview:self.hint];
   [self.composerBox addSubview:self.sendButton];
+  [self.composerBox addSubview:self.modelButton];
+  [self.composerBox addSubview:self.keyHint];
   [NSNotificationCenter.defaultCenter addObserver:self
                                          selector:@selector(composerChanged:)
                                              name:NSTextDidChangeNotification
                                            object:self.input];
   for (NSView *v in @[
-         self.toggleButton, self.sessionLabel, self.folderButton, self.chatScroll, self.welcome, self.subhead,
-         self.copyButton, self.composerBox, self.status, self.spinner
+         self.headerLine, self.toggleButton, self.sessionLabel, self.folderButton, self.chatScroll,
+         self.welcomeMark, self.welcome, self.subhead, self.contextHint, self.copyButton, self.composerShadow,
+         self.composerBox, self.stateDot, self.status, self.spinner
        ])
     [self.main addSubview:v];
+  for (NSButton *b in self.suggestions)
+    [self.main addSubview:b];
   [self.window makeFirstResponder:self.input];
 }
 - (void)frames {
-  CGFloat W = self.root.bounds.size.width, H = self.root.bounds.size.height, S = self.collapsed ? 0 : 224,
-          M = W - S;
+  CGFloat W = self.root.bounds.size.width, H = self.root.bounds.size.height;
+  CGFloat S = self.collapsed ? 0 : 246, M = W - S;
   self.side.hidden = self.collapsed;
-  S = 224;
-  self.brand.frame = NSMakeRect(18, 20, S - 36, 28);
-  self.newButton.frame = NSMakeRect(12, 66, S - 24, 36);
-  self.search.frame = NSMakeRect(14, 115, S - 28, 26);
-  self.listScroll.frame = NSMakeRect(8, 153, S - 16, MAX(20, H - 251));
-  self.renameButton.frame = NSMakeRect(12, H - 85, S - 24, 29);
-  self.settingsButton.frame = NSMakeRect(12, H - 50, S - 24, 34);
-  CGFloat G = MAX(20, (M - 760) / 2), CW = M - 2 * G;
-  self.toggleButton.frame = NSMakeRect(13, 13, 34, 32);
-  self.sessionLabel.frame = NSMakeRect(56, 19, MAX(80, M - 252), 24);
-  self.folderButton.frame = NSMakeRect(M - 189, 13, 172, 31);
-  self.welcome.frame = NSMakeRect(0, H * .39, M, 46);
-  self.subhead.frame = NSMakeRect(10, H * .39 + 54, M - 20, 25);
-  self.chatScroll.frame = NSMakeRect(G, 62, CW, MAX(20, H - 223));
-  self.copyButton.frame = NSMakeRect(G, H - 154, MIN(160, CW), 26);
-  self.composerBox.frame = NSMakeRect(G, H - 119, CW, 78);
-  self.inputScroll.frame = NSMakeRect(16, 12, MAX(60, CW - 86), 54);
-  self.hint.frame = NSMakeRect(20, 18, MAX(40, CW - 92), 25);
-  self.sendButton.frame = NSMakeRect(CW - 54, 22, 36, 36);
-  self.spinner.frame = NSMakeRect(G + 4, H - 30, 15, 15);
-  self.status.frame = NSMakeRect(G + 26, H - 31, CW - 30, 19);
+  self.sideLine.hidden = self.collapsed;
+  self.sideLine.frame = NSMakeRect(S - 1, 0, 1, H);
+  self.brandMark.frame = NSMakeRect(18, 16, 31, 31);
+  self.brand.frame = NSMakeRect(58, 18, 176, 27);
+  self.newButton.frame = NSMakeRect(14, 68, 218, 40);
+  self.search.frame = NSMakeRect(16, 123, 214, 29);
+  self.historyHeading.frame = NSMakeRect(19, 174, 208, 20);
+  self.listScroll.frame = NSMakeRect(10, 203, 226, MAX(20, H - 320));
+  self.sideEmpty.frame = NSMakeRect(20, 206, 206, 24);
+  self.renameButton.frame = NSMakeRect(14, H - 89, 218, 33);
+  self.settingsButton.frame = NSMakeRect(14, H - 49, 218, 36);
+  CGFloat G = MAX(24, (M - 760) / 2), CW = M - 2 * G;
+  self.headerLine.frame = NSMakeRect(0, 62, M, 1);
+  self.toggleButton.frame = NSMakeRect(16, 14, 34, 32);
+  self.sessionLabel.frame = NSMakeRect(64, 18, MAX(86, M - 278), 27);
+  self.folderButton.frame = NSMakeRect(M - 199, 13, 181, 35);
+  CGFloat center = MAX(86, H * .31 - 22);
+  self.welcomeMark.frame = NSMakeRect((M - 62) / 2, center, 62, 62);
+  self.welcome.frame = NSMakeRect(0, center + 81, M, 51);
+  self.subhead.frame = NSMakeRect(12, center + 136, M - 24, 28);
+  self.contextHint.frame = NSMakeRect(12, center + 170, M - 24, 22);
+  CGFloat total = MIN(CW, 560), gap = 10, tile = (total - gap * 2) / 3;
+  for (NSUInteger i = 0; i < self.suggestions.count; i++)
+    self.suggestions[i].frame = NSMakeRect((M - total) / 2 + i * (tile + gap), center + 211, tile, 38);
+  self.chatScroll.frame = NSMakeRect(G, 78, CW, MAX(24, H - 268));
+  self.copyButton.frame = NSMakeRect(G, H - 184, MIN(160, CW), 26);
+  CGFloat composerY = H - 151;
+  self.composerShadow.frame = NSMakeRect(G - 2, composerY + 3, CW + 4, 116);
+  self.composerBox.frame = NSMakeRect(G, composerY, CW, 116);
+  self.inputScroll.frame = NSMakeRect(18, 13, CW - 36, 57);
+  self.hint.frame = NSMakeRect(22, 18, CW - 44, 29);
+  self.modelButton.frame = NSMakeRect(14, 76, MIN(205, CW - 82), 29);
+  self.sendButton.frame = NSMakeRect(CW - 54, 70, 42, 38);
+  self.keyHint.frame = NSMakeRect(MAX(15, CW - 250), 80, 190, 20);
+  self.keyHint.hidden = CW < 510;
+  self.spinner.frame = NSMakeRect(G, H - 23, 13, 13);
+  self.stateDot.frame = NSMakeRect(G + 4, H - 21, 8, 8);
+  self.status.frame = NSMakeRect(G + 22, H - 27, CW - 22, 20);
+  [self updateEmptyState];
+  if (self.messages.count)
+    [self scheduleRender];
+}
+- (void)updateEmptyState {
+  BOOL filled = self.messages.count > 0;
+  self.welcomeMark.hidden = self.welcome.hidden = self.subhead.hidden = self.contextHint.hidden = filled;
+  for (NSButton *b in self.suggestions)
+    b.hidden = filled || self.main.bounds.size.height < 660 || self.main.bounds.size.width < 530;
+  self.chatScroll.hidden = !filled;
+}
+- (void)suggest:(NSButton *)sender {
+  NSArray *templates = @[
+    [self L:@"Изучи структуру моего проекта и кратко опиши, как он устроен."
+         en:@"Explore my project and briefly explain how it works."],
+    [self L:@"Найди потенциальные ошибки в проекте и предложи исправления."
+         en:@"Review the project for potential bugs and suggest fixes."],
+    [self L:@"Предложи план для следующего улучшения проекта."
+         en:@"Suggest a plan for the next project improvement."]
+  ];
+  if (sender.tag >= 1000 && sender.tag < 1003) {
+    self.input.string = templates[sender.tag - 1000];
+    [self composerChanged:nil];
+    [self.window makeFirstResponder:self.input];
+  }
 }
 - (void)restyle {
   BOOL d = self.dark;
   self.window.appearance =
       [NSAppearance appearanceNamed:d ? NSAppearanceNameVibrantDark : NSAppearanceNameAqua];
-  paint(self.root, gray(d ? .094 : .99), 0);
-  paint(self.side, gray(d ? .125 : .94), 0);
-  paint(self.main, gray(d ? .094 : .99), 0);
-  paint(self.composerBox, gray(d ? .19 : .95), 19);
-  self.composerBox.layer.borderColor = gray(d ? .29 : .83).CGColor;
+  paint(self.root, d ? rgb(0x101010) : rgb(0xF7F9FD), 0);
+  paint(self.side, d ? rgb(0x171717) : rgb(0xEDF1F8), 0);
+  paint(self.main, d ? rgb(0x101010) : rgb(0xF7F9FD), 0);
+  paint(self.sideLine, d ? rgb(0x2E3034) : rgb(0xDCE4EF), 0);
+  paint(self.headerLine, d ? rgb(0x2E3034) : rgb(0xE0E7F1), 0);
+  paint(self.composerShadow, d ? rgb(0x11151D) : rgb(0xE9EEF7), 22);
+  paint(self.composerBox, d ? rgb(0x242629) : rgb(0xFFFFFF), 21);
+  self.composerBox.layer.borderColor = (d ? rgb(0x45484D) : rgb(0xCDD9EB)).CGColor;
   self.composerBox.layer.borderWidth = 1;
-  paint(self.newButton, gray(d ? .22 : .84), 10);
-  paint(self.sendButton, gray(d ? .93 : .17), 18);
+  paint(self.newButton, d ? rgb(0x2D3035) : rgb(0xD9E7FB), 10);
+  self.newButton.layer.borderWidth = 1;
+  self.newButton.layer.borderColor = (d ? rgb(0x41454B) : rgb(0xBECFE8)).CGColor;
+  paint(self.sendButton, d ? rgb(0x00A8EF) : rgb(0x375E9B), 13);
+  paint(self.folderButton, d ? rgb(0x25272B) : rgb(0xE5ECF7), 10);
+  paint(self.modelButton, d ? rgb(0x32353A) : rgb(0xEDF2F9), 9);
+  paint(self.settingsButton, d ? rgb(0x24262A) : rgb(0xE1E9F6), 10);
+  self.brandMark.dark = self.welcomeMark.dark = d;
+  [self.brandMark setNeedsDisplay:YES];
+  [self.welcomeMark setNeedsDisplay:YES];
+  ((NCTranscript *)self.chat).dark = d;
+  self.historyHeading.textColor = self.sideEmpty.textColor = self.contextHint.textColor =
+      self.keyHint.textColor = self.muted;
+  self.historyHeading.stringValue = [self L:@"ИСТОРИЯ" en:@"HISTORY"];
+  self.sideEmpty.stringValue = [self L:@"Здесь появятся твои сессии" en:@"Your sessions will appear here"];
+  self.keyHint.stringValue = @"Shift + ↵";
+  NSArray *names = @[
+    [self L:@"⌘  Изучить проект" en:@"⌘  Explore project"], [self L:@"◇  Найти ошибки" en:@"◇  Review code"],
+    [self L:@"↗  Составить план" en:@"↗  Make a plan"]
+  ];
+  for (NSUInteger i = 0; i < self.suggestions.count; i++) {
+    NSButton *b = self.suggestions[i];
+    b.title = names[i];
+    b.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+    paint(b, d ? rgb(0x202226) : rgb(0xEEF3FA), 10);
+    b.layer.borderWidth = 1;
+    b.layer.borderColor = (d ? rgb(0x3A3D42) : rgb(0xD7E1F0)).CGColor;
+    colorButton(b, self.fg);
+  }
   self.brand.textColor = self.welcome.textColor = self.sessionLabel.textColor = self.fg;
   self.status.textColor = self.subhead.textColor = self.muted;
   self.chat.textColor = self.input.textColor = self.fg;
@@ -319,10 +565,9 @@ static void colorButton(NSButton *b, NSColor *c) {
   self.input.toolTip = [self L:@"Enter: отправить. Shift+Enter: новая строка."
                             en:@"Enter to send. Shift+Enter for a new line."];
   self.welcome.stringValue = [self L:@"Можем начинать" en:@"Ready when you are"];
-  self.subhead.stringValue = [self L:@"Выбери проект и напиши первое сообщение."
-                                  en:@"Choose a project and write your first message."];
+  self.subhead.stringValue = [self L:@"Что будем создавать сегодня?" en:@"What shall we build today?"];
   self.search.placeholderString = [self L:@"Поиск по истории" en:@"Search history"];
-  self.newButton.title = [self L:@"＋   Новая сессия" en:@"＋   New session"];
+  self.newButton.title = [self L:@"＋    Новая сессия" en:@"＋    New session"];
   self.renameButton.title = [self L:@"Переименовать" en:@"Rename"];
   self.settingsButton.title = [self L:@"⚙   Настройки" en:@"⚙   Settings"];
   self.copyButton.title = [self L:@"Копировать код" en:@"Copy code"];
@@ -338,21 +583,31 @@ static void colorButton(NSButton *b, NSColor *c) {
   self.sendButton.title = self.busy ? @"■" : @"↑";
   self.sendButton.toolTip =
       self.busy ? [self L:@"Остановить запрос" en:@"Stop request"] : [self L:@"Отправить" en:@"Send"];
-  colorButton(self.sendButton, gray(self.dark ? .09 : 1));
+  colorButton(self.sendButton, self.dark ? rgb(0xFFFFFF) : NSColor.whiteColor);
   self.newButton.enabled = self.renameButton.enabled = self.folderButton.enabled =
       !self.busy && !self.loading;
   self.renameButton.enabled = self.renameButton.enabled && self.sid.length;
   self.sendButton.enabled =
       self.ready && !self.loading && !self.stopPending && (!self.sid.length || self.resumed);
   self.settingsButton.enabled = !self.busy && !self.loading;
+  self.modelButton.enabled = self.settingsButton.enabled;
+  self.modelButton.title = [NSString
+      stringWithFormat:@"%@  ⌄", self.prefs.modelID.length && [self.models containsObject:self.prefs.modelID]
+                                     ? self.prefs.modelID
+                                     : @"Codex"];
+  colorButton(self.modelButton, self.fg);
+  self.contextHint.stringValue =
+      [NSString stringWithFormat:@"%@: %@", [self L:@"Рабочая папка" en:@"Workspace"],
+                                 self.cwd.lastPathComponent.length ? self.cwd.lastPathComponent : @"/"];
+  paint(self.stateDot, self.ready ? rgb(0x75C6A0) : rgb(0x8B99AF), 4);
+  self.stateDot.hidden = self.busy || self.loading;
   self.folderButton.title = [NSString
       stringWithFormat:@"▱  %@", self.cwd.lastPathComponent.length ? self.cwd.lastPathComponent : @"/"];
   self.folderButton.toolTip = self.cwd;
   colorButton(self.folderButton, self.muted);
   self.sessionLabel.stringValue =
       self.draftTitle.length ? self.draftTitle : [self L:@"Новая сессия" en:@"New session"];
-  self.welcome.hidden = self.subhead.hidden = self.messages.count > 0;
-  self.chatScroll.hidden = !self.messages.count;
+  [self updateEmptyState];
   if (self.busy || self.loading)
     [self.spinner startAnimation:nil];
   else
@@ -388,6 +643,7 @@ static void colorButton(NSButton *b, NSColor *c) {
     [r addObjectsFromArray:arr(g[@"sessions"])];
   }
   self.rows = r;
+  self.sideEmpty.hidden = r.count > 0;
   [self.table reloadData];
 }
 - (void)composerChanged:(NSNotification *)n {
@@ -403,10 +659,23 @@ static void colorButton(NSButton *b, NSColor *c) {
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)col row:(NSInteger)i {
   NSDictionary *r = self.rows[i];
   BOOL group = r[@"group"] != nil;
-  NSTextField *f = label(str(group ? r[@"group"] : r[@"title"]), group ? 10 : 13, group);
+  NSView *row = [NSView new];
+  NSTextField *f = label(str(group ? r[@"group"] : r[@"title"]), group ? 11 : 13, group);
   f.textColor = group ? self.muted : self.fg;
   f.toolTip = str(r[@"title"]);
-  return f;
+  f.translatesAutoresizingMaskIntoConstraints = NO;
+  [row addSubview:f];
+  [NSLayoutConstraint activateConstraints:@[
+    [f.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:group ? 9 : 18],
+    [f.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-9],
+    [f.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
+  ]];
+  return row;
+}
+- (NSTableRowView *)tableView:(NSTableView *)t rowViewForRow:(NSInteger)i {
+  NCRow *row = [NCRow new];
+  row.dark = self.dark;
+  return row;
 }
 - (BOOL)tableView:(NSTableView *)t shouldSelectRow:(NSInteger)i {
   return !self.busy && !self.loading && i >= 0 && [self.rows[i] objectForKey:@"id"] != nil;
@@ -421,7 +690,7 @@ static void colorButton(NSButton *b, NSColor *c) {
 }
 - (void)toggle:(id)sender {
   self.collapsed = !self.collapsed;
-  self.sideWidth.constant = self.collapsed ? 0 : 224;
+  self.sideWidth.constant = self.collapsed ? 0 : 246;
   [NSAnimationContext
       runAnimationGroup:^(NSAnimationContext *c) {
         c.duration = .15;
@@ -1019,43 +1288,79 @@ static void colorButton(NSButton *b, NSColor *c) {
 - (void)render {
   if (!self.chat)
     return;
-  CGFloat fs = self.prefs.fontSize;
+  CGFloat fs = MAX(11, self.prefs.fontSize);
   NSRect visible = self.chatScroll.documentVisibleRect;
   BOOL tail = NSMaxY(visible) + 60 >= NSHeight(self.chat.bounds);
   NSMutableAttributedString *out = [[NSMutableAttributedString alloc] initWithString:@""];
   for (NSDictionary *m in self.messages) {
     NSString *role = str(m[@"role"]), *s = str(m[@"text"]);
-    NSString *who = [role isEqual:@"assistant"] ? @"CODEX"
-                    : [role isEqual:@"user"]    ? [self L:@"ВЫ" en:@"YOU"]
-                    : [role isEqual:@"diff"]    ? @"DIFF"
-                    : [role isEqual:@"error"]   ? [self L:@"ОШИБКА" en:@"ERROR"]
-                                                : [self L:@"КОМАНДА" en:@"COMMAND"];
-    [out appendAttributedString:[[NSAttributedString alloc]
-                                    initWithString:[who stringByAppendingString:@"\n"]
-                                        attributes:@{
-                                          NSFontAttributeName : [NSFont boldSystemFontOfSize:11],
-                                          NSForegroundColorAttributeName : self.muted
-                                        }]];
-    if ([role isEqual:@"assistant"])
-      [out appendAttributedString:[NCodeMarkdown renderText:s fontSize:fs dark:self.dark]];
+    BOOL user = [role isEqual:@"user"], assistant = [role isEqual:@"assistant"];
+    NSString *who = assistant                 ? @"CODEX"
+                    : user                    ? [self L:@"ВЫ" en:@"YOU"]
+                    : [role isEqual:@"diff"]  ? [self L:@"ИЗМЕНЕНИЯ ФАЙЛОВ" en:@"FILE CHANGES"]
+                    : [role isEqual:@"error"] ? [self L:@"ОШИБКА" en:@"ERROR"]
+                                              : [self L:@"ТЕРМИНАЛ" en:@"TERMINAL"];
+    NSMutableParagraphStyle *head = [NSMutableParagraphStyle new];
+    head.alignment = user ? NSTextAlignmentRight : NSTextAlignmentLeft;
+    head.firstLineHeadIndent = head.headIndent = 3;
+    head.tailIndent = -3;
+    head.paragraphSpacing = 14;
+    head.paragraphSpacingBefore = 8;
+    [out appendAttributedString:[[NSAttributedString alloc] initWithString:[who stringByAppendingString:@"\n"]
+                                                                attributes:@{
+                                                                  NSFontAttributeName : [NSFont
+                                                                      systemFontOfSize:11
+                                                                                weight:NSFontWeightSemibold],
+                                                                  NSForegroundColorAttributeName : self.muted,
+                                                                  NSParagraphStyleAttributeName : head
+                                                                }]];
+    NSMutableAttributedString *body;
+    if (assistant)
+      body = [[NCodeMarkdown renderText:s fontSize:fs dark:self.dark] mutableCopy];
     else if ([role isEqual:@"diff"])
-      [out appendAttributedString:[NCodeMarkdown renderDiff:s fontSize:fs dark:self.dark]];
-    else
-      [out appendAttributedString:[[NSAttributedString alloc]
-                                      initWithString:s
-                                          attributes:@{
-                                            NSForegroundColorAttributeName : [role isEqual:@"error"]
-                                                ? [NSColor colorWithCalibratedRed:self.dark ? .99 : .67
-                                                                            green:.34
-                                                                             blue:.32
-                                                                            alpha:1]
-                                                : self.fg,
-                                            NSFontAttributeName :
-                                                ([role isEqual:@"command"]
-                                                     ? [NSFont userFixedPitchFontOfSize:fs - 1]
-                                                     : [NSFont systemFontOfSize:fs])
-                                          }]];
-    [out appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n\n"]];
+      body = [[NCodeMarkdown renderDiff:s fontSize:fs dark:self.dark] mutableCopy];
+    else {
+      NSColor *color = user ? NSColor.whiteColor : ([role isEqual:@"error"] ? rgb(0xFF9695) : self.fg);
+      body = [[NSMutableAttributedString alloc] initWithString:s
+                                                    attributes:@{
+                                                      NSForegroundColorAttributeName : color,
+                                                      NSFontAttributeName : [role isEqual:@"command"]
+                                                          ? [NSFont userFixedPitchFontOfSize:MAX(11, fs - 1)]
+                                                          : [NSFont systemFontOfSize:fs]
+                                                    }];
+    }
+    // Preserve Markdown run formatting, only add conversation geometry. Right aligned
+    // body lines create a content-sized user capsule; assistant cards grow from the left.
+    CGFloat width = MAX(280, self.chat.textContainer.containerSize.width == 0
+                                 ? NSWidth(self.chat.bounds)
+                                 : self.chat.textContainer.containerSize.width);
+    CGFloat margin = MAX(32, width - MIN(width * .70, 490));
+    CGFloat assistantMargin = MAX(10, width - MIN(width * .84, 600));
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.alignment = user ? NSTextAlignmentRight : NSTextAlignmentLeft;
+    style.lineSpacing = 4;
+    style.paragraphSpacing = 3;
+    style.firstLineHeadIndent = style.headIndent = user ? margin : 5;
+    style.tailIndent = user ? -5 : -assistantMargin;
+    if (body.length) {
+      [body addAttribute:NSParagraphStyleAttributeName value:style range:NSMakeRange(0, body.length)];
+      [body addAttribute:NCPanelRole value:role range:NSMakeRange(0, body.length)];
+      [out appendAttributedString:body];
+    }
+    [out appendAttributedString:[[NSAttributedString alloc]
+                                    initWithString:@"\n"
+                                        attributes:@{
+                                          NSParagraphStyleAttributeName : style,
+                                          NSFontAttributeName : [NSFont systemFontOfSize:fs]
+                                        }]];
+    NSMutableParagraphStyle *space = [NSMutableParagraphStyle new];
+    space.paragraphSpacing = 16;
+    [out appendAttributedString:[[NSAttributedString alloc]
+                                    initWithString:@"\n"
+                                        attributes:@{
+                                          NSParagraphStyleAttributeName : space,
+                                          NSFontAttributeName : [NSFont systemFontOfSize:9]
+                                        }]];
   }
   NSRange selected = self.chat.selectedRange;
   [self.chat.textStorage setAttributedString:out];
@@ -1064,8 +1369,7 @@ static void colorButton(NSButton *b, NSColor *c) {
   if (tail && out.length)
     [self.chat scrollRangeToVisible:NSMakeRange(out.length, 0)];
   self.copyButton.hidden = ![self blocks].count;
-  self.welcome.hidden = self.subhead.hidden = self.messages.count > 0;
-  self.chatScroll.hidden = !self.messages.count;
+  [self updateEmptyState];
 }
 - (void)chooseCodeForCopy:(id)sender {
   NSArray *blocks = [self blocks];
@@ -1243,11 +1547,11 @@ static void colorButton(NSButton *b, NSColor *c) {
 - (BOOL)smoke {
   [self.window.contentView layoutSubtreeIfNeeded];
   [self frames];
-  BOOL ok = self.window && self.root.subviews.count == 2 && !self.welcome.hidden &&
+  BOOL ok = self.window && self.root.subviews.count == 3 && !self.welcome.hidden &&
             self.sendButton.action == @selector(send:) &&
             self.settingsButton.action == @selector(settings:) &&
-            self.newButton.action == @selector(createSession:) && self.input.sendText && self.chat.textStorage &&
-            NSWidth(self.composerBox.bounds) > 200;
+            self.newButton.action == @selector(createSession:) && self.input.sendText &&
+            self.chat.textStorage && NSWidth(self.composerBox.bounds) > 200;
   return ok;
 }
 @end

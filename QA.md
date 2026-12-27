@@ -16,3 +16,6 @@ A successful modern Intel macOS CI build is not a physical High Sierra test. Ins
 
 ## Previous native CI, 27 December 2026
 The preceding version of this same AppKit source was built successfully on the Mac Intel runner: NCode-Codex run 52104911030. All three native test suites and UI smoke passed, and the actual .app ZIP checksum verified. Actual native screenshots from this run are included in docs/images. This 1.0 package updates the app version and standalone repository packaging; its own build must be verified separately.
+
+## 1.1 visual revision
+The transcript uses custom native rounded backgrounds around rendered text: cyan user message on the right, graphite Codex message on the left. Additional UI tests inspect the real rendered text role attributes, panel bounds, right/left geometry, colors, visible stream, and compact-window layout. These tests run before the release job.
