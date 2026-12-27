@@ -28,3 +28,6 @@ Sidebar titles are rendered on one line even when the first prompt contains newl
 
 ## 1.2.2 navigation follow-up
 The active session uses the same cyan accent as a user message, and the top search and sidebar controls remain available while the sidebar is collapsed.
+
+## 1.2.3 monochrome account and navigation
+Both remaining-quota arcs share white ink in dark mode (dark charcoal in light mode), preserving separate 5-hour and weekly tracks and unknown states. The account percentages are larger, and the header navigation uses neutral backgrounds and monochrome icons. Rate badge tests verify the theme-aware neutral foreground.

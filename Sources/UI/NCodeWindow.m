@@ -809,7 +809,7 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.brandSub.stringValue = [self L:@"Рабочее пространство" en:@"Developer workspace"];
   self.emptySub.stringValue = [self L:@"Начни новый разговор с Codex" en:@"Start a new chat with Codex"];
   self.plusIcon.ink = NSColor.whiteColor;
-  self.renameIcon.ink = self.muted;
+  self.renameIcon.ink = self.fg;
   self.settingsIcon.ink = self.fg;
   [self.plusIcon setNeedsDisplay:YES];
   [self.renameIcon setNeedsDisplay:YES];
@@ -868,9 +868,9 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   [self updateChatsToggle];
   self.searchButton.toolTip = [self L:@"Поиск по чатам (⌘F)" en:@"Search chats (⌘F)"];
   [self.searchButton setAccessibilityLabel:[self L:@"Поиск по чатам" en:@"Search chats"]];
-  paint(self.searchButton, self.dark ? rgb(0x252A30) : rgb(0xE9EEF4), 10);
+  paint(self.searchButton, self.dark ? rgb(0x242424) : rgb(0xF0F0F0), 10);
   self.searchButton.layer.borderWidth = .75;
-  self.searchButton.layer.borderColor = (self.dark ? rgb(0x343B45) : rgb(0xCED9E6)).CGColor;
+  self.searchButton.layer.borderColor = (self.dark ? rgb(0x404040) : rgb(0xCCCCCC)).CGColor;
   self.headerSearchIcon.ink = self.fg;
   [self.headerSearchIcon setNeedsDisplay:YES];
   for (NSButton *b in
@@ -1101,15 +1101,15 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   [self.toggleButton setAccessibilityLabel:self.collapsed ? [self L:@"Показать чаты" en:@"Show chats"]
                                                           : [self L:@"Скрыть чаты" en:@"Hide chats"]];
   paint(self.toggleButton,
-        self.dark ? (self.collapsed ? rgb(0x252A30) : rgb(0x20323E))
-                  : (self.collapsed ? rgb(0xE9EEF4) : rgb(0xDCEFFA)),
+        self.dark ? (self.collapsed ? rgb(0x242424) : rgb(0x303030))
+                  : (self.collapsed ? rgb(0xF0F0F0) : rgb(0xE2E2E2)),
         10);
   self.toggleButton.layer.borderWidth = .75;
   self.toggleButton.layer.borderColor =
-      (self.dark ? (self.collapsed ? rgb(0x343B45) : rgb(0x3B5365)) : rgb(0xCED9E6)).CGColor;
+      (self.dark ? rgb(0x404040) : rgb(0xCCCCCC)).CGColor;
   colorButton(self.toggleButton, self.fg);
   self.toggleIcon.kind = self.collapsed ? @"chats-closed" : @"chats-open";
-  self.toggleIcon.ink = self.collapsed ? self.muted : rgb(0x00A8EF);
+  self.toggleIcon.ink = self.fg;
   [self.toggleIcon setNeedsDisplay:YES];
 }
 - (void)toggle:(id)sender {

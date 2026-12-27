@@ -7,6 +7,7 @@
 @property(nonatomic,readonly) NSString *accountName;
 @property(nonatomic,readonly) NSNumber *fiveHourRemaining;
 @property(nonatomic,readonly) NSNumber *weeklyRemaining;
+@property(nonatomic,readonly) NSColor *progressStrokeColor;
 - (void)updateAccount:(NSDictionary *)accountResponse;
 - (void)updateLimits:(NSDictionary *)rateLimitResponse;
 @end

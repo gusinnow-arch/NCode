@@ -46,18 +46,22 @@ static NSString *CleanName(id x){NSString *s=String(x); if(!s.length)return nil;
 - (NSString *)label:(NSNumber *)n {return n?[NSString stringWithFormat:@"%.0f%%",n.doubleValue]:@"—";}
 - (void)refresh {NSString *title=[NSString stringWithFormat:@"%@, %@ %@, %@ %@",self.shortName,[self isRu]?@"5 часов осталось":@"5 hours remaining",[self label:_fiveHourRemaining],[self isRu]?@"неделя осталось":@"week remaining",[self label:_weeklyRemaining]];[self setAccessibilityLabel:title];self.toolTip=title;[self setNeedsDisplay:YES];}
 - (void)arcAt:(NSPoint)c radius:(CGFloat)r start:(CGFloat)a end:(CGFloat)b color:(NSColor *)color dashed:(BOOL)dashed {
-    if(b<=a)return;NSBezierPath *path=[NSBezierPath bezierPath];[path appendBezierPathWithArcWithCenter:c radius:r startAngle:a endAngle:b];path.lineWidth=3.0;path.lineCapStyle=NSRoundLineCapStyle;if(dashed){CGFloat lengths[]={2,4};[path setLineDash:lengths count:2 phase:0];}[color setStroke];[path stroke];
+    if(b<=a)return;NSBezierPath *path=[NSBezierPath bezierPath];[path appendBezierPathWithArcWithCenter:c radius:r startAngle:a endAngle:b];path.lineWidth=3.5;path.lineCapStyle=NSRoundLineCapStyle;if(dashed){CGFloat lengths[]={2,4};[path setLineDash:lengths count:2 phase:0];}[color setStroke];[path stroke];
+}
+- (NSColor *)progressStrokeColor {
+    // Both halves intentionally use the same monochrome foreground.
+    return [NSColor colorWithSRGBRed:_dark?1:.13 green:_dark?1:.13 blue:_dark?1:.13 alpha:1];
 }
 - (void)drawRect:(NSRect)dirty {
     [super drawRect:dirty];if(self.bounds.size.width<60)return;
-    CGFloat h=NSHeight(self.bounds),w=NSWidth(self.bounds);NSPoint c=NSMakePoint(23,h/2);CGFloat r=16;
-    NSColor *muted=[NSColor colorWithCalibratedWhite:_dark?.34:.78 alpha:1],*first=[NSColor colorWithCalibratedRed:.25 green:.80 blue:.96 alpha:1],*second=[NSColor colorWithCalibratedRed:.66 green:.52 blue:.96 alpha:1];
+    CGFloat h=NSHeight(self.bounds),w=NSWidth(self.bounds);NSPoint c=NSMakePoint(23,h/2);CGFloat r=17;
+    NSColor *muted=[NSColor colorWithCalibratedWhite:_dark?.28:.78 alpha:1],*progress=self.progressStrokeColor;
     [self arcAt:c radius:r start:7 end:173 color:muted dashed:!_fiveHourRemaining];[self arcAt:c radius:r start:187 end:353 color:muted dashed:!_weeklyRemaining];
-    [self arcAt:c radius:r start:7 end:7+166*_fiveHourRemaining.doubleValue/100 color:first dashed:NO];[self arcAt:c radius:r start:187 end:187+166*_weeklyRemaining.doubleValue/100 color:second dashed:NO];
+    [self arcAt:c radius:r start:7 end:7+166*_fiveHourRemaining.doubleValue/100 color:progress dashed:NO];[self arcAt:c radius:r start:187 end:187+166*_weeklyRemaining.doubleValue/100 color:progress dashed:NO];
     NSMutableParagraphStyle *para=[NSMutableParagraphStyle new];para.lineBreakMode=NSLineBreakByTruncatingTail;
     NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:[NSColor colorWithCalibratedWhite:_dark?.91:.16 alpha:1],NSParagraphStyleAttributeName:para};
-    [self.shortName drawInRect:NSMakeRect(47,h/2+1,MAX(0,w-50),16) withAttributes:attrs];
+    [self.shortName drawInRect:NSMakeRect(49,h/2+1,MAX(0,w-52),16) withAttributes:attrs];
     NSString *l=[NSString stringWithFormat:@"%@ %@  ·  %@ %@",[self isRu]?@"5ч":@"5h",[self label:_fiveHourRemaining],[self isRu]?@"7д":@"7d",[self label:_weeklyRemaining]];
-    attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:10],NSForegroundColorAttributeName:[NSColor colorWithCalibratedWhite:_dark?.72:.32 alpha:1],NSParagraphStyleAttributeName:para};[l drawInRect:NSMakeRect(47,h/2-14,MAX(0,w-50),13) withAttributes:attrs];
+    attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],NSForegroundColorAttributeName:[NSColor colorWithCalibratedWhite:_dark?.72:.32 alpha:1],NSParagraphStyleAttributeName:para};[l drawInRect:NSMakeRect(49,h/2-15,MAX(0,w-52),14) withAttributes:attrs];
 }
 @end

@@ -163,11 +163,15 @@ int main(int argc, const char **argv) { @autoreleasepool {
         REQUIRE([[[NCodeSettings alloc] initWithDefaults:ud] snowEnabled]==NO,@"Snow choice persists");
         REQUIRE(PickModel(w,headerModel,@"fixture-code-deep",prefs),@"Selecting model from header menu applies the reported model");
         NSButton *chatsToggle=[w valueForKey:@"toggleButton"],*headerSearch=[w valueForKey:@"searchButton"];
+        NSColor *navInk=[[w valueForKey:@"toggleIcon"] valueForKey:@"ink"];
+        NSColor *searchInk=[[w valueForKey:@"headerSearchIcon"] valueForKey:@"ink"];
+        REQUIRE(NearRGB(navInk,.96,.96,.97,.025) && NearRGB(searchInk,.96,.96,.97,.025),@"Both header icons use matching near-white ink in dark theme");
         NSView *sidebar=[w valueForKey:@"side"];
         NSSearchField *search=[w valueForKey:@"search"];
         REQUIRE(chatsToggle.window && headerSearch.window && !chatsToggle.isHiddenOrHasHiddenAncestor && !headerSearch.isHiddenOrHasHiddenAncestor && [chatsToggle.title containsString:@"Чаты"],@"Visible header has separate Chats and search controls");
         [chatsToggle performClick:nil];
         REQUIRE(Wait(^BOOL{return sidebar.hidden && NSWidth(sidebar.frame)<1 && !chatsToggle.isHiddenOrHasHiddenAncestor;}),@"Chats button hides actual sidebar and stays accessible");
+        REQUIRE(NearRGB([[w valueForKey:@"toggleIcon"] valueForKey:@"ink"],.96,.96,.97,.025),@"Collapsed sidebar keeps white navigation icon");
         [chatsToggle performClick:nil];
         REQUIRE(Wait(^BOOL{return !sidebar.hidden && NSWidth(sidebar.frame)>200 && !chatsToggle.isHiddenOrHasHiddenAncestor && ![[w valueForKey:@"toggleInFlight"] boolValue];}),@"Same Chats button restores actual sidebar");
         [chatsToggle performClick:nil];
