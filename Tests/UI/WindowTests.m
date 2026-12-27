@@ -44,6 +44,10 @@ static NSRange PanelRange(NSTextView *chat, NSString *role, NSString *fragment) 
     if(![stored isEqual:role] || NSMaxRange(hit)>NSMaxRange(range)){ NSLog(@"PanelRange: role expected %@, got %@, text span %@, full role span %@",role,stored,NSStringFromRange(hit),NSStringFromRange(range)); return NSMakeRange(NSNotFound,0); }
     return range;
 }
+@interface NSTableRowView (NCodeActiveRowMetrics)
+- (NSColor *)selectedFillColor;
+@end
+
 static BOOL NearRGB(NSColor *color, CGFloat r,CGFloat g,CGFloat b,CGFloat tolerance) {
     color=[color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
     return color && fabs(color.redComponent-r)<=tolerance && fabs(color.greenComponent-g)<=tolerance &&
@@ -158,6 +162,21 @@ int main(int argc, const char **argv) { @autoreleasepool {
         REQUIRE(snow!=nil && snow.window!=nil && !snow.isSnowEnabled && [snow hitTest:NSMakePoint(0,0)]==nil,@"Snow preference restored; disabled overlay never intercepts input");
         REQUIRE([[[NCodeSettings alloc] initWithDefaults:ud] snowEnabled]==NO,@"Snow choice persists");
         REQUIRE(PickModel(w,headerModel,@"fixture-code-deep",prefs),@"Selecting model from header menu applies the reported model");
+        NSButton *chatsToggle=[w valueForKey:@"toggleButton"],*headerSearch=[w valueForKey:@"searchButton"];
+        NSView *sidebar=[w valueForKey:@"side"];
+        NSSearchField *search=[w valueForKey:@"search"];
+        REQUIRE(chatsToggle.window && headerSearch.window && !chatsToggle.isHiddenOrHasHiddenAncestor && !headerSearch.isHiddenOrHasHiddenAncestor && [chatsToggle.title containsString:@"Чаты"],@"Visible header has separate Chats and search controls");
+        [chatsToggle performClick:nil];
+        REQUIRE(Wait(^BOOL{return sidebar.hidden && NSWidth(sidebar.frame)<1 && !chatsToggle.isHiddenOrHasHiddenAncestor;}),@"Chats button hides actual sidebar and stays accessible");
+        [chatsToggle performClick:nil];
+        REQUIRE(Wait(^BOOL{return !sidebar.hidden && NSWidth(sidebar.frame)>200 && !chatsToggle.isHiddenOrHasHiddenAncestor && ![[w valueForKey:@"toggleInFlight"] boolValue];}),@"Same Chats button restores actual sidebar");
+        [chatsToggle performClick:nil];
+        REQUIRE(Wait(^BOOL{return sidebar.hidden && ![[w valueForKey:@"toggleInFlight"] boolValue];}),@"Sidebar can be collapsed again");
+        [headerSearch performClick:nil];
+        REQUIRE(Wait(^BOOL{return !sidebar.hidden && NSWidth(sidebar.frame)>200 && search.currentEditor!=nil && w.window.firstResponder==search.currentEditor;}),@"Header search restores sidebar and focuses actual search field");
+        [w.window makeFirstResponder:input];
+        Snapshot(w.window.contentView,@"header-controls.png");
+
         Snapshot(w.window.contentView,@"start.png");
         input.string=@"Проверка: \"$HOME\"\n2+2?";[send performClick:nil];
         REQUIRE(Wait(^BOOL{return [chat.string containsString:@"Часть первая"];}),@"First partial delta renders before final reply");
@@ -193,6 +212,22 @@ int main(int argc, const char **argv) { @autoreleasepool {
           NSContainsRect(NSInsetRect(historyCell.bounds,-1,-1),rowMetadata.frame),@"Multiline prompt does not clip sidebar metadata");
         [table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
         REQUIRE(Wait(^BOOL{return [NSFileManager.defaultManager fileExistsAtPath:[[proj URLByAppendingPathComponent:@".read-after-resume"] path]] && send.enabled && [chat.string containsString:@"Часть первая: четыре."];}),@"Reopen row → resume/read");
+        [w.window makeFirstResponder:input];
+        REQUIRE(Wait(^BOOL{
+            NSTableRowView *selected=[table rowViewAtRow:table.selectedRow makeIfNecessary:NO];
+            if(!selected || !selected.selected || ![selected respondsToSelector:@selector(selectedFillColor)])return NO;
+            NSView *activeCell=[table viewAtColumn:0 row:table.selectedRow makeIfNecessary:YES];
+            NSTextField *activeTitle=nil,*activeMetadata=nil;
+            for(NSView *sub in activeCell.subviews){
+                if([sub.identifier isEqual:@"NCodeChatRowTitle"])activeTitle=(NSTextField *)sub;
+                if([sub.identifier isEqual:@"NCodeChatRowMetadata"])activeMetadata=(NSTextField *)sub;
+            }
+            return activeTitle && activeMetadata && NearRGB([selected selectedFillColor],0,168./255.,239./255.,.015) &&
+                NearRGB(activeTitle.textColor,7./255.,26./255.,37./255.,.03) &&
+                NearRGB(activeMetadata.textColor,16./255.,59./255.,80./255.,.03);
+        }),@"Selected row uses exact cyan and accessible dark ink even when composer is focused");
+        Snapshot(w.window.contentView,@"sidebar-selected.png");
+
         REQUIRE(PickModel(w,modelButton,@"",prefs),@"Select CLI default using composer menu");
         input.string=@"Длинный вопрос";[send performClick:nil];
         REQUIRE(Wait(^BOOL{return [chat.string containsString:@"Ожидаю остановку"] && [send.title isEqual:@"■"] && send.enabled;}),@"Second request streaming");

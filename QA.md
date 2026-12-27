@@ -25,3 +25,6 @@ Added a redesigned history sidebar, two visible model switchers backed by the re
 
 ## 1.2.1 layout follow-up
 Sidebar titles are rendered on one line even when the first prompt contains newlines, leaving space for the project and time metadata. The original conversation title remains in history.
+
+## 1.2.2 navigation follow-up
+The active session uses the same cyan accent as a user message, and the top search and sidebar controls remain available while the sidebar is collapsed.

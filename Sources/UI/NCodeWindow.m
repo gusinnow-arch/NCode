@@ -216,6 +216,32 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
       [path lineToPoint:NSMakePoint(w * (.5 + .36 * cos(a)), h * (.5 + .36 * sin(a)))];
     }
     [path stroke];
+  } else if ([self.kind isEqual:@"search"]) {
+    NSBezierPath *lens =
+        [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(w * .17, h * .17, w * .49, h * .49)];
+    lens.lineWidth = 1.5;
+    [lens stroke];
+    path.lineWidth = 1.5;
+    [path moveToPoint:NSMakePoint(w * .59, h * .59)];
+    [path lineToPoint:NSMakePoint(w * .83, h * .83)];
+    [path stroke];
+  } else if ([self.kind hasPrefix:@"chats"]) {
+    NSRect shell = NSMakeRect(w * .12, h * .2, w * .76, h * .60);
+    NSBezierPath *outline = [NSBezierPath bezierPathWithRoundedRect:shell xRadius:2.5 yRadius:2.5];
+    outline.lineWidth = 1.35;
+    [outline stroke];
+    CGFloat edge = NSMinX(shell) + NSWidth(shell) * .35;
+    [path moveToPoint:NSMakePoint(edge, NSMinY(shell) + 1)];
+    [path lineToPoint:NSMakePoint(edge, NSMaxY(shell) - 1)];
+    [path stroke];
+    if ([self.kind isEqual:@"chats-open"]) {
+      NSBezierPath *active = [NSBezierPath
+          bezierPathWithRoundedRect:NSMakeRect(NSMinX(shell) + 2, NSMinY(shell) + 2,
+                                               MAX(1, edge - NSMinX(shell) - 3), NSHeight(shell) - 4)
+                            xRadius:1
+                            yRadius:1];
+      [active fill];
+    }
   } else if ([self.kind isEqual:@"plus"]) {
     [path moveToPoint:NSMakePoint(w * .25, h * .5)];
     [path lineToPoint:NSMakePoint(w * .75, h * .5)];
@@ -227,11 +253,58 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 }
 @end
 
+// Keep the same active conversation treatment when focus moves to the editor.
+@interface NCChatCell : NSView
+@property BOOL dark;
+@property(strong) NSTextField *chatTitle, *metadata;
+@property(strong) NCSideIcon *chatIcon;
+- (void)applySelected:(BOOL)selected;
+@end
+@implementation NCChatCell
+- (void)applySelected:(BOOL)selected {
+  self.chatTitle.textColor = selected ? rgb(0x071A25) : (self.dark ? rgb(0xF5F5F7) : rgb(0x22334E));
+  self.metadata.textColor = selected ? rgb(0x103B50) : (self.dark ? rgb(0xA1A7B0) : rgb(0x61758E));
+  self.chatIcon.ink = self.metadata.textColor;
+  [self.chatIcon setNeedsDisplay:YES];
+}
+- (void)viewDidMoveToSuperview {
+  [super viewDidMoveToSuperview];
+  for (NSView *v = self.superview; v; v = v.superview)
+    if ([v isKindOfClass:NSTableRowView.class]) {
+      [self applySelected:((NSTableRowView *)v).selected];
+      break;
+    }
+}
+@end
+
 @interface NCRow : NSTableRowView
 @property BOOL dark, section, hovering;
 @property(strong) NSTrackingArea *tracking;
+- (NSColor *)selectedFillColor;
 @end
 @implementation NCRow
+- (NSColor *)selectedFillColor {
+  return rgb(0x00A8EF);
+}
+- (void)syncCellColors {
+  for (NSView *v in self.subviews)
+    if ([v isKindOfClass:NCChatCell.class])
+      [(NCChatCell *)v applySelected:self.selected];
+}
+- (void)setSelected:(BOOL)selected {
+  [super setSelected:selected];
+  [self syncCellColors];
+  [self setNeedsDisplay:YES];
+}
+- (void)setEmphasized:(BOOL)emphasized {
+  [super setEmphasized:emphasized];
+  [self syncCellColors];
+  [self setNeedsDisplay:YES];
+}
+- (void)didAddSubview:(NSView *)subview {
+  [super didAddSubview:subview];
+  [self syncCellColors];
+}
 - (void)updateTrackingAreas {
   [super updateTrackingAreas];
   if (self.tracking)
@@ -243,11 +316,11 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
           userInfo:nil];
   [self addTrackingArea:self.tracking];
 }
-- (void)mouseEntered:(NSEvent *)event {
+- (void)mouseEntered:(NSEvent *)e {
   self.hovering = YES;
   [self setNeedsDisplay:YES];
 }
-- (void)mouseExited:(NSEvent *)event {
+- (void)mouseExited:(NSEvent *)e {
   self.hovering = NO;
   [self setNeedsDisplay:YES];
 }
@@ -255,26 +328,20 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   [super drawBackgroundInRect:dirty];
   if (!self.section && !self.selected && self.hovering) {
     NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 1, 2)
-                                                      xRadius:9
-                                                      yRadius:9];
-    [(self.dark ? rgb(0x26282B) : rgb(0xE2E8F1)) setFill];
+                                                      xRadius:11
+                                                      yRadius:11];
+    [(self.dark ? rgb(0x272A2F) : rgb(0xE2E8F1)) setFill];
     [p fill];
   }
 }
 - (void)drawSelectionInRect:(NSRect)dirtyRect {
   if (self.section)
     return;
-  NSRect rect = NSInsetRect(self.bounds, 1, 2);
-  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:10 yRadius:10];
-  [(self.dark ? rgb(0x202C34) : rgb(0xDCEFFA)) setFill];
+  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 1, 2)
+                                                    xRadius:11
+                                                    yRadius:11];
+  [[self selectedFillColor] setFill];
   [p fill];
-  [(self.dark ? rgb(0x354A58) : rgb(0xAAD5F0)) setStroke];
-  p.lineWidth = .8;
-  [p stroke];
-  NSRect bar = NSMakeRect(NSMinX(rect) + 4, NSMidY(rect) - 11, 3, 22);
-  NSBezierPath *accent = [NSBezierPath bezierPathWithRoundedRect:bar xRadius:1.5 yRadius:1.5];
-  [rgb(0x00A8EF) setFill];
-  [accent fill];
 }
 @end
 @interface NCLayout : NSView
@@ -328,8 +395,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 @property(strong) NCMark *brandMark, *welcomeMark;
 @property(strong) NSTextField *brandSub, *historyCount, *emptySub, *sidebarStatus;
 @property(strong) NSView *searchFrame, *footerDivider, *sidebarDot;
-@property(strong) NCSideIcon *plusIcon, *renameIcon, *settingsIcon;
-@property BOOL refreshingRows;
+@property(strong) NCSideIcon *plusIcon, *renameIcon, *settingsIcon, *toggleIcon, *headerSearchIcon;
+@property BOOL refreshingRows, toggleInFlight, searchFocusPending;
 @property(strong) NSView *headerLine, *sideLine, *composerShadow, *stateDot;
 @property(strong) NSButton *modelButton, *headerModel;
 @property(strong) NCodeSnowView *snow;
@@ -343,7 +410,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 @property(strong) NSSearchField *search;
 @property(strong, getter=sessionCreationButton) NSButton *newButton;
 @property(strong, getter=codeCopyButton) NSButton *copyButton;
-@property(strong) NSButton *renameButton, *settingsButton, *toggleButton, *folderButton, *sendButton;
+@property(strong) NSButton *renameButton, *settingsButton, *toggleButton, *folderButton, *sendButton,
+    *searchButton;
 @property(strong) NSScrollView *listScroll, *chatScroll, *inputScroll;
 @property(strong) NSTableView *table;
 @property(strong) NSTextView *chat;
@@ -528,7 +596,19 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
          self.settingsButton, self.settingsIcon, self.sidebarDot,     self.sidebarStatus, self.rateBadge
        ])
     [self.side addSubview:v];
-  self.toggleButton = btn(@"◫", self, @selector(toggle:));
+  self.toggleButton = btn(@"", self, @selector(toggle:));
+  self.toggleButton.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+  self.toggleButton.keyEquivalent = @"b";
+  self.toggleButton.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+  self.toggleButton.identifier = @"NCodeChatsToggle";
+  self.toggleIcon = [NCSideIcon new];
+  self.toggleIcon.kind = @"chats-open";
+  self.searchButton = btn(@"", self, @selector(focusHistorySearch:));
+  self.searchButton.identifier = @"NCodeSearchChats";
+  self.searchButton.keyEquivalent = @"f";
+  self.searchButton.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+  self.headerSearchIcon = [NCSideIcon new];
+  self.headerSearchIcon.kind = @"search";
   self.folderButton = btn(@"", self, @selector(folder:));
   self.sessionLabel = label(@"", 14, YES);
   self.headerLine = [NSView new];
@@ -583,9 +663,10 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
                                              name:NSTextDidChangeNotification
                                            object:self.input];
   for (NSView *v in @[
-         self.headerLine, self.toggleButton, self.sessionLabel, self.headerModel, self.folderButton,
-         self.chatScroll, self.welcomeMark, self.welcome, self.subhead, self.contextHint, self.copyButton,
-         self.composerShadow, self.composerBox, self.stateDot, self.status, self.spinner
+         self.headerLine, self.searchButton, self.headerSearchIcon, self.toggleButton, self.toggleIcon,
+         self.sessionLabel, self.headerModel, self.folderButton, self.chatScroll, self.welcomeMark,
+         self.welcome, self.subhead, self.contextHint, self.copyButton, self.composerShadow, self.composerBox,
+         self.stateDot, self.status, self.spinner
        ])
     [self.main addSubview:v];
   for (NSButton *b in self.suggestions)
@@ -594,15 +675,18 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 }
 - (void)frames {
   CGFloat W = self.root.bounds.size.width, H = self.root.bounds.size.height;
-  CGFloat S = self.collapsed ? 0 : 246, M = W - S;
-  self.side.hidden = self.collapsed;
+  CGFloat S = self.toggleInFlight ? NSWidth(self.side.frame) : (self.collapsed ? 0 : 246), M = W - S;
+  S = MAX(0, MIN(246, S));
+  M = W - S;
+  if (!self.toggleInFlight)
+    self.side.hidden = self.collapsed;
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   self.mainGradient.frame = CGRectMake(0, 0, M, H);
   self.sideGradient.frame = CGRectMake(0, 0, 246, H);
   [CATransaction commit];
   self.snow.frame = NSMakeRect(0, 64, M, MAX(0, H - 64));
-  self.sideLine.hidden = self.collapsed;
+  self.sideLine.hidden = self.collapsed && !self.toggleInFlight;
   self.sideLine.frame = NSMakeRect(S - 1, 0, 1, H);
   self.brandMark.frame = NSMakeRect(17, 19, 40, 40);
   self.brand.frame = NSMakeRect(68, 18, 164, 24);
@@ -626,10 +710,18 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.sidebarStatus.frame = NSMakeRect(39, H - 34, 190, 20);
   CGFloat G = MAX(24, (M - 760) / 2), CW = M - 2 * G;
   self.headerLine.frame = NSMakeRect(0, 62, M, 1);
-  self.toggleButton.frame = NSMakeRect(16, 14, 34, 32);
-  self.headerModel.hidden = M < 660;
+  BOOL compact = M < 550;
+  self.searchButton.frame = NSMakeRect(15, 13, 35, 35);
+  self.headerSearchIcon.frame = NSMakeRect(23, 21, 19, 19);
+  self.toggleButton.frame = NSMakeRect(57, 13, compact ? 35 : 100, 35);
+  self.toggleIcon.frame = NSMakeRect(compact ? 65 : 67, 21, 19, 19);
+  self.toggleButton.title = compact ? @"" : [self L:@"Чаты" en:@"Chats"];
+  colorButton(self.toggleButton, self.fg);
+  self.headerModel.hidden = M < 710;
   self.headerModel.frame = NSMakeRect(M - 378, 13, 170, 35);
-  self.sessionLabel.frame = NSMakeRect(64, 18, MAX(86, M - (self.headerModel.hidden ? 278 : 453)), 27);
+  CGFloat titleX = compact ? 105 : 170;
+  self.sessionLabel.frame =
+      NSMakeRect(titleX, 18, MAX(55, M - titleX - (self.headerModel.hidden ? 214 : 393)), 27);
   self.folderButton.frame = NSMakeRect(M - 199, 13, 181, 35);
   CGFloat center = MAX(86, H * .31 - 22);
   self.welcomeMark.frame = NSMakeRect((M - 62) / 2, center, 62, 62);
@@ -773,7 +865,14 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   [self.renameButton setAccessibilityLabel:self.renameButton.toolTip];
   self.settingsButton.title = [self L:@"Настройки" en:@"Settings"];
   self.copyButton.title = [self L:@"Копировать код" en:@"Copy code"];
-  self.toggleButton.toolTip = [self L:@"Свернуть или раскрыть историю" en:@"Show or hide history"];
+  [self updateChatsToggle];
+  self.searchButton.toolTip = [self L:@"Поиск по чатам (⌘F)" en:@"Search chats (⌘F)"];
+  [self.searchButton setAccessibilityLabel:[self L:@"Поиск по чатам" en:@"Search chats"]];
+  paint(self.searchButton, self.dark ? rgb(0x252A30) : rgb(0xE9EEF4), 10);
+  self.searchButton.layer.borderWidth = .75;
+  self.searchButton.layer.borderColor = (self.dark ? rgb(0x343B45) : rgb(0xCED9E6)).CGColor;
+  self.headerSearchIcon.ink = self.fg;
+  [self.headerSearchIcon setNeedsDisplay:YES];
   for (NSButton *b in
        @[ self.newButton, self.renameButton, self.settingsButton, self.toggleButton, self.copyButton ])
     colorButton(b, b == self.newButton ? NSColor.whiteColor : self.fg);
@@ -904,7 +1003,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)col row:(NSInteger)i {
   NSDictionary *r = self.rows[i];
   BOOL group = r[@"group"] != nil;
-  NSView *row = [NSView new];
+  NCChatCell *row = [NCChatCell new];
+  row.dark = self.dark;
   row.autoresizingMask = NSViewWidthSizable;
   NSTextField *title = label(str(group ? r[@"group"] : r[@"title"]), group ? 11 : 13, group);
   title.textColor = group ? self.muted : self.fg;
@@ -913,10 +1013,12 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
     // Conversation titles can contain a pasted multiline prompt. Keep the row
     // title on one line so its second metadata line never gets clipped.
-    NSArray *parts = [title.stringValue componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSArray *parts = [title.stringValue
+        componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSMutableArray *words = [NSMutableArray new];
     for (NSString *part in parts)
-      if (part.length) [words addObject:part];
+      if (part.length)
+        [words addObject:part];
     title.stringValue = [words componentsJoinedByString:@" "];
     title.maximumNumberOfLines = 1;
     title.identifier = @"NCodeChatRowTitle";
@@ -954,6 +1056,10 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   icon.translatesAutoresizingMaskIntoConstraints = preview.translatesAutoresizingMaskIntoConstraints = NO;
   [row addSubview:icon];
   [row addSubview:preview];
+  row.chatTitle = title;
+  row.metadata = preview;
+  row.chatIcon = icon;
+  [row applySelected:(i == self.table.selectedRow)];
   [NSLayoutConstraint activateConstraints:@[
     [icon.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:13],
     [icon.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
@@ -961,8 +1067,7 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:8],
     [title.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-8],
     [title.topAnchor constraintEqualToAnchor:row.topAnchor constant:9],
-    [title.heightAnchor constraintEqualToConstant:18],
-    [preview.heightAnchor constraintEqualToConstant:15],
+    [title.heightAnchor constraintEqualToConstant:18], [preview.heightAnchor constraintEqualToConstant:15],
     [preview.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
     [preview.trailingAnchor constraintEqualToAnchor:title.trailingAnchor],
     [preview.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:3]
@@ -989,23 +1094,83 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   if (str(r[@"id"]).length && ![r[@"id"] isEqual:self.sid])
     [self openSession:r];
 }
+- (void)updateChatsToggle {
+  self.toggleButton.title = NSWidth(self.main.bounds) < 550 ? @"" : [self L:@"Чаты" en:@"Chats"];
+  self.toggleButton.toolTip = self.collapsed ? [self L:@"Показать чаты (⌘⇧B)" en:@"Show chats (⌘⇧B)"]
+                                             : [self L:@"Скрыть чаты (⌘⇧B)" en:@"Hide chats (⌘⇧B)"];
+  [self.toggleButton setAccessibilityLabel:self.collapsed ? [self L:@"Показать чаты" en:@"Show chats"]
+                                                          : [self L:@"Скрыть чаты" en:@"Hide chats"]];
+  paint(self.toggleButton,
+        self.dark ? (self.collapsed ? rgb(0x252A30) : rgb(0x20323E))
+                  : (self.collapsed ? rgb(0xE9EEF4) : rgb(0xDCEFFA)),
+        10);
+  self.toggleButton.layer.borderWidth = .75;
+  self.toggleButton.layer.borderColor =
+      (self.dark ? (self.collapsed ? rgb(0x343B45) : rgb(0x3B5365)) : rgb(0xCED9E6)).CGColor;
+  colorButton(self.toggleButton, self.fg);
+  self.toggleIcon.kind = self.collapsed ? @"chats-closed" : @"chats-open";
+  self.toggleIcon.ink = self.collapsed ? self.muted : rgb(0x00A8EF);
+  [self.toggleIcon setNeedsDisplay:YES];
+}
 - (void)toggle:(id)sender {
+  if (self.toggleInFlight)
+    return;
   self.collapsed = !self.collapsed;
-  self.sideWidth.constant = self.collapsed ? 0 : 246;
-  [NSAnimationContext
-      runAnimationGroup:^(NSAnimationContext *c) {
-        c.duration = .15;
-        self.main.animator.alphaValue = .83;
+  self.toggleInFlight = YES;
+  [self updateChatsToggle];
+  NSResponder *previous = self.window.firstResponder;
+  BOOL sidebarFocus = [previous isKindOfClass:NSView.class] && [(NSView *)previous isDescendantOf:self.side];
+  if (self.collapsed && sidebarFocus)
+    [self.window makeFirstResponder:self.input];
+  self.side.hidden = NO;
+  self.sideLine.hidden = NO;
+  BOOL reduceMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+  void (^done)(void) = ^{
+    self.toggleInFlight = NO;
+    self.side.hidden = self.collapsed;
+    self.sideLine.hidden = self.collapsed;
+    [self.root layoutSubtreeIfNeeded];
+    [self frames];
+    if (self.searchFocusPending) {
+      self.searchFocusPending = NO;
+      if (self.collapsed) {
+        [self focusHistorySearch:nil];
+        return;
       }
-      completionHandler:^{
-        [self frames];
-        [NSAnimationContext
-            runAnimationGroup:^(NSAnimationContext *c) {
-              c.duration = .12;
-              self.main.animator.alphaValue = 1;
-            }
-            completionHandler:nil];
-      }];
+      [self.window makeFirstResponder:self.search];
+      [self.search selectText:nil];
+    } else if (previous == self.input || previous == self.chat)
+      [self.window makeFirstResponder:previous];
+  };
+  if (reduceMotion) {
+    self.sideWidth.constant = self.collapsed ? 0 : 246;
+    self.side.alphaValue = self.collapsed ? 0 : 1;
+    done();
+    return;
+  }
+  [NSAnimationContext
+      runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = .20;
+        context.allowsImplicitAnimation = YES;
+        self.side.animator.alphaValue = self.collapsed ? 0 : 1;
+        [[self.sideWidth animator] setConstant:self.collapsed ? 0 : 246];
+        [self.root layoutSubtreeIfNeeded];
+      }
+      completionHandler:done];
+}
+- (void)focusHistorySearch:(id)sender {
+  if (self.toggleInFlight) {
+    self.searchFocusPending = YES;
+    return;
+  }
+  if (self.collapsed) {
+    self.searchFocusPending = YES;
+    [self toggle:nil];
+    return;
+  }
+  self.searchFocusPending = NO;
+  [self.window makeFirstResponder:self.search];
+  [self.search selectText:nil];
 }
 - (void)createSession:(id)sender {
   if (self.busy || self.loading)
