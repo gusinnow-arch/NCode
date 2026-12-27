@@ -32,7 +32,7 @@ NCode is a native graphical shell for an installed Codex CLI. Work in a familiar
 
 ## Screenshots
 
-Actual AppKit windows captured during automated UI tests using synthetic local messages. The screenshots below are real native CI windows from NCode 1.2.2. The account and model names and percentages visible in the screenshots are synthetic test data; the installed app uses your Codex account.
+Actual AppKit windows captured during automated UI tests using synthetic local messages. The screenshots below are real native CI windows from NCode 1.2.4. The account and model names and percentages visible in the screenshots are synthetic test data; the installed app uses your Codex account.
 
 <div align="center">
 
