@@ -39,10 +39,10 @@ static void colorButton(NSButton *b, NSColor *c) {
                                       }];
 }
 static NSColor *rgb(unsigned int value) {
-  return [NSColor colorWithCalibratedRed:((value >> 16) & 255) / 255.0
-                                   green:((value >> 8) & 255) / 255.0
-                                    blue:(value & 255) / 255.0
-                                   alpha:1];
+  return [NSColor colorWithSRGBRed:((value >> 16) & 255) / 255.0
+                             green:((value >> 8) & 255) / 255.0
+                              blue:(value & 255) / 255.0
+                             alpha:1];
 }
 @interface NCMark : NSView
 @property BOOL dark;

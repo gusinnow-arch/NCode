@@ -36,10 +36,10 @@ static void Snapshot(NSView *view, NSString *name) {
 
 static NSRange PanelRange(NSTextView *chat, NSString *role, NSString *fragment) {
     NSRange hit=[chat.string rangeOfString:fragment];
-    if(hit.location==NSNotFound || !chat.textStorage.length)return NSMakeRange(NSNotFound,0);
+    if(hit.location==NSNotFound || !chat.textStorage.length){ NSLog(@"PanelRange: missing synthetic fragment for role %@, length %lu",role,(unsigned long)chat.textStorage.length); return NSMakeRange(NSNotFound,0); }
     NSRange range=NSMakeRange(0,0);
     id stored=[chat.textStorage attribute:@"NCodePanelRole" atIndex:hit.location longestEffectiveRange:&range inRange:NSMakeRange(0,chat.textStorage.length)];
-    if(![stored isEqual:role] || NSMaxRange(hit)>NSMaxRange(range))return NSMakeRange(NSNotFound,0);
+    if(![stored isEqual:role] || NSMaxRange(hit)>NSMaxRange(range)){ NSLog(@"PanelRange: role expected %@, got %@, text span %@, full role span %@",role,stored,NSStringFromRange(hit),NSStringFromRange(range)); return NSMakeRange(NSNotFound,0); }
     return range;
 }
 static BOOL NearRGB(NSColor *color, CGFloat r,CGFloat g,CGFloat b,CGFloat tolerance) {
@@ -47,9 +47,15 @@ static BOOL NearRGB(NSColor *color, CGFloat r,CGFloat g,CGFloat b,CGFloat tolera
     return color && fabs(color.redComponent-r)<=tolerance && fabs(color.greenComponent-g)<=tolerance &&
         fabs(color.blueComponent-b)<=tolerance && color.alphaComponent>.95;
 }
+static NSString *RGBDescription(NSColor *c) {
+    c=[c colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    return c?[NSString stringWithFormat:@"sRGB %.3f,%.3f,%.3f a=%.3f",c.redComponent,c.greenComponent,c.blueComponent,c.alphaComponent]:@"no convertible color";
+}
 static BOOL Panels(NSTextView *chat, NSString *assistantFragment, BOOL requireOnScreen) {
     if(![chat respondsToSelector:@selector(panelRectForRange:)] || ![chat respondsToSelector:@selector(panelColorForRole:)] ||
-       !chat.window || chat.isHiddenOrHasHiddenAncestor)return NO;
+       !chat.window || chat.isHiddenOrHasHiddenAncestor){
+        NSLog(@"Panel renderer not visible: class %@ methods %d/%d window %d hidden %d",NSStringFromClass(chat.class),[chat respondsToSelector:@selector(panelRectForRange:)],[chat respondsToSelector:@selector(panelColorForRole:)],chat.window!=nil,chat.isHiddenOrHasHiddenAncestor); return NO;
+    }
     [chat.window.contentView layoutSubtreeIfNeeded];
     [chat.layoutManager ensureLayoutForTextContainer:chat.textContainer];
     NSRange u=PanelRange(chat,@"user",@"Проверка:"),a=PanelRange(chat,@"assistant",assistantFragment);
@@ -61,8 +67,8 @@ static BOOL Panels(NSTextView *chat, NSString *assistantFragment, BOOL requireOn
       NSMinY(user)<NSMinY(assistant) && NSMaxY(user)<=NSMinY(assistant)+1 &&
       NSMinX(assistant)>=NSMinX(chat.bounds)-1 && NSMaxX(user)<=NSMaxX(chat.bounds)+1 &&
       NSMaxX(assistant)<=NSMaxX(chat.bounds)+1 && NSMinX(user)>=NSMinX(chat.bounds)-1;
-    BOOL color=NearRGB([chat panelColorForRole:@"user"],0,168./255.,239./255.,.05) &&
-      NearRGB([chat panelColorForRole:@"assistant"],36./255.,36./255.,36./255.,.045);
+    NSColor *userColor=[chat panelColorForRole:@"user"], *assistantColor=[chat panelColorForRole:@"assistant"];
+    BOOL color=NearRGB(userColor,0,168./255.,239./255.,.05) && NearRGB(assistantColor,36./255.,36./255.,36./255.,.045);
     NSRange textHit=[chat.string rangeOfString:assistantFragment];
     NSColor *ink=[chat.textStorage attribute:NSForegroundColorAttributeName atIndex:textHit.location effectiveRange:NULL];
     ink=[ink colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
@@ -72,7 +78,8 @@ static BOOL Panels(NSTextView *chat, NSString *assistantFragment, BOOL requireOn
     if(requireOnScreen && !(NSIntersectsRect(user,chat.visibleRect)&&NSIntersectsRect(assistant,chat.visibleRect)))
         [chat scrollRectToVisible:NSUnionRect(user,assistant)];
     BOOL visible=!requireOnScreen || (NSIntersectsRect(user,chat.visibleRect)&&NSIntersectsRect(assistant,chat.visibleRect));
-    if(!geometry || !color || !visible) NSLog(@"Panel geometry/color: user %@, assistant %@, document %@, visible %@, geometry %d, color %d, visible %d",NSStringFromRect(user),NSStringFromRect(assistant),NSStringFromRect(chat.bounds),NSStringFromRect(chat.visibleRect),geometry,color,visible);
+    NSLog(@"Panel geometry/color: user %@; assistant %@; document %@; visible %@; user intersection %@; assistant intersection %@; geometry %d color %d contrast %d visible %d; user %@; assistant %@; ink %@",
+          NSStringFromRect(user),NSStringFromRect(assistant),NSStringFromRect(chat.bounds),NSStringFromRect(chat.visibleRect),NSStringFromRect(NSIntersectionRect(user,chat.visibleRect)),NSStringFromRect(NSIntersectionRect(assistant,chat.visibleRect)),geometry,color,contrast,visible,RGBDescription(userColor),RGBDescription(assistantColor),RGBDescription(ink));
     return geometry && color && contrast && visible;
 }
 
@@ -103,6 +110,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
         Snapshot(w.window.contentView,@"start.png");
         input.string=@"Проверка: \"$HOME\"\n2+2?";[send performClick:nil];
         REQUIRE(Wait(^BOOL{return [chat.string containsString:@"Часть первая"];}),@"First partial delta renders before final reply");
+        Snapshot(w.window.contentView,@"partial.png");
         REQUIRE(Panels(chat,@"Часть первая",YES),@"Visible delta in left graphite bubble; user right cyan bubble");
         REQUIRE(![chat.string containsString:@": четыре."] && [send.title isEqual:@"■"],@"Still generating");
         REQUIRE(Mark(proj,@".saw-first-delta"),@"Acknowledge rendered delta");

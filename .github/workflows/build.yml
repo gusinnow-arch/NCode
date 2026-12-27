@@ -27,6 +27,14 @@ jobs:
         run: |
           mkdir -p build/previews
           NCODE_TEST_SCREENSHOTS="$PWD/build/previews" bash Tests/test.sh
+      - name: Save synthetic window screenshot if a visual test fails
+        if: failure()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: NCode-visual-test-diagnostics
+          path: build/previews/partial.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Package verified app and full source
         run: |
           ditto -c -k --sequesterRsrc --keepParent build/NCode.app build/NCode-macOS-Intel.zip
