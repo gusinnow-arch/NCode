@@ -46,9 +46,22 @@ for line in sys.stdin:
     elif m=="thread/list":
         reply(msg,data=[],nextCursor=None)
     elif m=="model/list":
-        reply(msg,data=[],nextCursor=None)
+        reply(msg,data=[
+          {"id":"fixture-code-fast","model":"fixture-code-fast","displayName":"Fixture Code Fast","description":"Synthetic offline model","hidden":False,"isDefault":True},
+          {"id":"fixture-code-deep","model":"fixture-code-deep","displayName":"Fixture Code Deep","description":"Synthetic offline model","hidden":False,"isDefault":False},
+          {"id":"fixture-hidden","model":"fixture-hidden","hidden":True}
+        ],nextCursor=None)
     elif m=="account/read":
-        reply(msg,account=None,requiresOpenaiAuth=False)
+        assert p.get("refreshToken") is False, "Read account without login or refresh"
+        reply(msg,account={"type":"chatgpt","email":"nikita@example.invalid","workspaceName":"Никита","planType":"plus"},requiresOpenaiAuth=False)
+    elif m=="account/rateLimits/read":
+        # Actual app-server snapshot shape; percentages below are synthetic usage, not quota claims.
+        limits={"limitId":"codex","limitName":"Codex",
+                "primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":None},
+                "secondary":{"usedPercent":60,"windowDurationMins":10080,"resetsAt":None},
+                "credits":None,"planType":"plus"}
+        reply(msg,rateLimits=limits,rateLimitsByLimitId={"codex":limits})
+        log("synthetic 5h and 7d snapshot served")
     elif m=="thread/start":
         cwd=Path(p["cwd"])
         assert cwd.is_absolute(), "cwd must be absolute"
@@ -67,6 +80,13 @@ for line in sys.stdin:
         text=p["input"][0]["text"]
         expected=['Проверка: "$HOME"\n2+2?', 'Длинный вопрос', 'Ещё один']
         assert text==expected[count-1], (text,count)
+        if count==1:
+            assert p.get("model")=="fixture-code-deep", "Visible picker selection must reach turn/start"
+        elif count==2:
+            assert "model" not in p or p["model"] is None, "CLI default choice must not override model"
+        elif count==3:
+            assert p.get("model")=="fixture-code-fast", "New picker selection after interrupt must reach turn/start"
+        log("model choice verified for turn "+str(count))
         user={"id":"user-"+tid,"type":"userMessage","content":[{"type":"text","text":text}]}
         turn={"id":tid,"items":[user],"status":"inProgress"};turns.append(turn)
         reply(msg,turn={"id":tid,"items":[],"status":"inProgress"})

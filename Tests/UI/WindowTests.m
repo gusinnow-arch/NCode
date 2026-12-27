@@ -1,5 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import "NCodeWindow.h"
+#import "NCodeSnowView.h"
+#import "NCodeRateBadge.h"
 #import "NCodeSettings.h"
 #import "NCodeHistory.h"
 #import <stdlib.h>
@@ -83,6 +85,34 @@ static BOOL Panels(NSTextView *chat, NSString *assistantFragment, BOOL requireOn
     return geometry && color && contrast && visible;
 }
 
+
+@interface NCodeWindow (NCodeModelMenu)
+- (NSMenu *)modelMenu;
+@end
+
+// Read the actual menu shared by the visible composer and header controls. Invoke
+// the same represented menu item action AppKit uses, without entering its blocking
+// menu-tracking event loop or inventing a model identifier in the application.
+static NSMenuItem *ModelItem(NCodeWindow *w, NSString *model) {
+    if(![w respondsToSelector:@selector(modelMenu)])return nil;
+    NSMenu *menu=[w modelMenu];
+    for(NSMenuItem *item in menu.itemArray)
+        if(item.enabled && [item.representedObject isEqual:model] && item.action)return item;
+    return nil;
+}
+static BOOL PickModel(NCodeWindow *w, NSButton *button, NSString *model, NCodeSettings *settings) {
+    if(!button.window || button.isHiddenOrHasHiddenAncestor || !button.enabled ||
+       button.target!=w || button.action!=@selector(chooseModel:))return NO;
+    NSMenu *menu=[w modelMenu];
+    NSInteger index=[menu indexOfItemWithRepresentedObject:model];
+    if(index<0)return NO;
+    NSMenuItem *item=[menu itemAtIndex:index];
+    if(!item.enabled || item.target!=w || item.action!=@selector(applyModel:))return NO;
+    [menu performActionForItemAtIndex:index];
+    if(![settings.modelID isEqual:model])return NO;
+    return model.length ? [button.title containsString:model] : ![button.title containsString:@"fixture-code-"];
+}
+
 #define REQUIRE(expr,note) do { if(!(expr)) { NSLog(@"FAIL: %@ (UI status: %@)",note,[[w valueForKey:@"status"] stringValue]); return 1; } } while(0)
 
 int main(int argc, const char **argv) { @autoreleasepool {
@@ -98,15 +128,36 @@ int main(int argc, const char **argv) { @autoreleasepool {
     if(!Mark(proj,@".ncode-test-directory"))return 2;
     NCodeSettings *prefs=[[NCodeSettings alloc] initWithDefaults:ud];
     prefs.defaultFolder=proj.path;prefs.language=@"ru";prefs.theme=@"dark";
+    prefs.snowEnabled=NO; // deterministic visible snapshots; user default remains unchanged
     prefs.cliPath=[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:@"Tests/UI/fake-app-server"];
     NCodeHistory *history=[[NCodeHistory alloc] initWithDirectory:store];
     NCodeWindow *w=[[NCodeWindow alloc] initWithSettings:prefs history:history connectOnOpen:YES];
     @try {
+        NCodeWindow *offline=[[NCodeWindow alloc] initWithSettings:prefs history:history connectOnOpen:NO];
+        NCodeRateBadge *offlineBadge=[offline valueForKey:@"rateBadge"];
+        REQUIRE(offlineBadge && !offlineBadge.fiveHourRemaining && !offlineBadge.weeklyRemaining &&
+                ![offlineBadge.toolTip containsString:@"%"],@"Disconnected sidebar does not invent usage numbers");
+        [offline shutdown];
         [w showWindow:nil];[w.window.contentView layoutSubtreeIfNeeded];
         NSTextView *input=[w valueForKey:@"input"],*chat=[w valueForKey:@"chat"];
         NSButton *send=[w valueForKey:@"sendButton"],*fresh=[w valueForKey:@"newButton"];
         NSTableView *table=[w valueForKey:@"table"];
         REQUIRE(Wait(^BOOL{return send.enabled;}),@"Initialize and enable Send");
+        NCodeRateBadge *rateBadge=[w valueForKey:@"rateBadge"];
+        NSTextField *welcome=[w valueForKey:@"welcome"];
+        REQUIRE(rateBadge.window!=nil && !rateBadge.isHiddenOrHasHiddenAncestor && rateBadge.bounds.size.width>80 && rateBadge.bounds.size.height>30,@"Real rate badge is visible in sidebar");
+        REQUIRE(Wait(^BOOL{return [rateBadge.fiveHourRemaining isEqual:@75] && [rateBadge.weeklyRemaining isEqual:@40];}),@"Live rate-limit snapshot gives 75% for five hours and 40% for week");
+        REQUIRE([rateBadge.shortName isEqual:@"Никита"] && [rateBadge.toolTip containsString:@"75%"] && [rateBadge.toolTip containsString:@"40%"],@"Visible badge displays synthetic name and real snapshot, never email");
+        REQUIRE(![rateBadge.toolTip containsString:@"example.invalid"] && ![rateBadge.toolTip containsString:@"@nikita"],@"Badge must not expose full email");
+        REQUIRE(Wait(^BOOL{return [welcome.stringValue isEqual:@"Доброго, Никита!"] && welcome.window!=nil && !welcome.isHiddenOrHasHiddenAncestor;}),@"Visible personalized greeting comes from account data");
+        NSButton *modelButton=[w valueForKey:@"modelButton"],*headerModel=[w valueForKey:@"headerModel"];
+        REQUIRE(Wait(^BOOL{return ModelItem(w,@"fixture-code-fast") && ModelItem(w,@"fixture-code-deep") && ModelItem(w,@"");}),@"Visible model menu populated from backend catalogue and default choice");
+        REQUIRE(!ModelItem(w,@"fixture-hidden"),@"Backend-hidden model must not be selectable");
+        REQUIRE(modelButton.window!=nil && !modelButton.isHiddenOrHasHiddenAncestor && headerModel.window!=nil && !headerModel.isHiddenOrHasHiddenAncestor,@"Composer and header expose model selector");
+        NCodeSnowView *snow=[w valueForKey:@"snow"];
+        REQUIRE(snow!=nil && snow.window!=nil && !snow.isSnowEnabled && [snow hitTest:NSMakePoint(0,0)]==nil,@"Snow preference restored; disabled overlay never intercepts input");
+        REQUIRE([[[NCodeSettings alloc] initWithDefaults:ud] snowEnabled]==NO,@"Snow choice persists");
+        REQUIRE(PickModel(w,headerModel,@"fixture-code-deep",prefs),@"Selecting model from header menu applies the reported model");
         Snapshot(w.window.contentView,@"start.png");
         input.string=@"Проверка: \"$HOME\"\n2+2?";[send performClick:nil];
         REQUIRE(Wait(^BOOL{return [chat.string containsString:@"Часть первая"];}),@"First partial delta renders before final reply");
@@ -132,12 +183,15 @@ int main(int argc, const char **argv) { @autoreleasepool {
         REQUIRE(row!=NSNotFound,@"History shows original session");
         [table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
         REQUIRE(Wait(^BOOL{return [NSFileManager.defaultManager fileExistsAtPath:[[proj URLByAppendingPathComponent:@".read-after-resume"] path]] && send.enabled && [chat.string containsString:@"Часть первая: четыре."];}),@"Reopen row → resume/read");
+        REQUIRE(PickModel(w,modelButton,@"",prefs),@"Select CLI default using composer menu");
         input.string=@"Длинный вопрос";[send performClick:nil];
         REQUIRE(Wait(^BOOL{return [chat.string containsString:@"Ожидаю остановку"] && [send.title isEqual:@"■"] && send.enabled;}),@"Second request streaming");
         [send performClick:nil]; REQUIRE(Wait(^BOOL{return [[[w valueForKey:@"status"] stringValue] containsString:@"остановлен"] && send.enabled;}),@"Stop interrupts active request");
+        REQUIRE(PickModel(w,modelButton,@"fixture-code-fast",prefs),@"Choose another catalogue model after interrupt");
+        REQUIRE([[[[NCodeSettings alloc] initWithDefaults:ud] modelID] isEqual:@"fixture-code-fast"],@"Selected model persists");
         input.string=@"Ещё один";[send performClick:nil];
         REQUIRE(Wait(^BOOL{return [chat.string containsString:@"После остановки"] && [send.title isEqual:@"↑"];}),@"Can send after interrupt");
-        NSLog(@"PASS UI: send, incremental render, command/diff, persist/reopen, resume, stop, send again.");
+        NSLog(@"PASS UI: send, incremental render, command/diff, persist/reopen, resume, model menu/deep/default/fast, snow preference, stop, send again.");
     } @finally { [w shutdown]; [w.window orderOut:nil]; [ud removePersistentDomainForName:suite]; }
     return 0;
 } }

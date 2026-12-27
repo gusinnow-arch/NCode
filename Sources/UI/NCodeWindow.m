@@ -1,9 +1,12 @@
 #import "NCodeWindow.h"
+#import "NCodeRateBadge.h"
+#import "NCodeSnowView.h"
 #import "NCodeEngine.h"
 #import "NCodeHistory.h"
 #import "NCodeSettings.h"
 #import "NCodeMarkdown.h"
 #import <QuartzCore/QuartzCore.h>
+#import <math.h>
 
 static NSString *str(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
 static NSDictionary *dict(id v) { return [v isKindOfClass:NSDictionary.class] ? v : @{}; }
@@ -163,16 +166,115 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   [super drawRect:rect];
 }
 @end
+// Small vector symbols, drawn locally: no emoji/SF Symbols dependency on High Sierra.
+@interface NCSideIcon : NSView
+@property(copy) NSString *kind;
+@property(strong) NSColor *ink;
+@end
+@implementation NCSideIcon
+- (BOOL)isFlipped {
+  return YES;
+}
+- (NSView *)hitTest:(NSPoint)point {
+  return nil;
+}
+- (void)drawRect:(NSRect)dirty {
+  CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
+  [self.ink setStroke];
+  [self.ink setFill];
+  NSBezierPath *path = [NSBezierPath bezierPath];
+  path.lineWidth = 1.35;
+  path.lineCapStyle = NSRoundLineCapStyle;
+  path.lineJoinStyle = NSRoundLineJoinStyle;
+  if ([self.kind isEqual:@"chat"]) {
+    NSBezierPath *b = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(w * .18, h * .19, w * .64, h * .51)
+                                                      xRadius:3
+                                                      yRadius:3];
+    b.lineWidth = 1.35;
+    [b stroke];
+    [path moveToPoint:NSMakePoint(w * .34, h * .7)];
+    [path lineToPoint:NSMakePoint(w * .29, h * .84)];
+    [path lineToPoint:NSMakePoint(w * .47, h * .7)];
+    [path stroke];
+  } else if ([self.kind isEqual:@"edit"]) {
+    [path moveToPoint:NSMakePoint(w * .23, h * .75)];
+    [path lineToPoint:NSMakePoint(w * .3, h * .51)];
+    [path lineToPoint:NSMakePoint(w * .67, h * .15)];
+    [path lineToPoint:NSMakePoint(w * .84, h * .32)];
+    [path lineToPoint:NSMakePoint(w * .48, h * .68)];
+    [path closePath];
+    [path stroke];
+    [NSBezierPath strokeLineFromPoint:NSMakePoint(w * .24, h * .82) toPoint:NSMakePoint(w * .82, h * .82)];
+  } else if ([self.kind isEqual:@"settings"]) {
+    NSBezierPath *ring =
+        [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(w * .28, h * .28, w * .44, h * .44)];
+    ring.lineWidth = 1.5;
+    [ring stroke];
+    for (int i = 0; i < 8; i++) {
+      CGFloat a = i * 3.141592653589793 / 4;
+      [path moveToPoint:NSMakePoint(w * (.5 + .24 * cos(a)), h * (.5 + .24 * sin(a)))];
+      [path lineToPoint:NSMakePoint(w * (.5 + .36 * cos(a)), h * (.5 + .36 * sin(a)))];
+    }
+    [path stroke];
+  } else if ([self.kind isEqual:@"plus"]) {
+    [path moveToPoint:NSMakePoint(w * .25, h * .5)];
+    [path lineToPoint:NSMakePoint(w * .75, h * .5)];
+    [path moveToPoint:NSMakePoint(w * .5, h * .25)];
+    [path lineToPoint:NSMakePoint(w * .5, h * .75)];
+    path.lineWidth = 2;
+    [path stroke];
+  }
+}
+@end
+
 @interface NCRow : NSTableRowView
-@property BOOL dark;
+@property BOOL dark, section, hovering;
+@property(strong) NSTrackingArea *tracking;
 @end
 @implementation NCRow
+- (void)updateTrackingAreas {
+  [super updateTrackingAreas];
+  if (self.tracking)
+    [self removeTrackingArea:self.tracking];
+  self.tracking = [[NSTrackingArea alloc]
+      initWithRect:NSZeroRect
+           options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+             owner:self
+          userInfo:nil];
+  [self addTrackingArea:self.tracking];
+}
+- (void)mouseEntered:(NSEvent *)event {
+  self.hovering = YES;
+  [self setNeedsDisplay:YES];
+}
+- (void)mouseExited:(NSEvent *)event {
+  self.hovering = NO;
+  [self setNeedsDisplay:YES];
+}
+- (void)drawBackgroundInRect:(NSRect)dirty {
+  [super drawBackgroundInRect:dirty];
+  if (!self.section && !self.selected && self.hovering) {
+    NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 1, 2)
+                                                      xRadius:9
+                                                      yRadius:9];
+    [(self.dark ? rgb(0x26282B) : rgb(0xE2E8F1)) setFill];
+    [p fill];
+  }
+}
 - (void)drawSelectionInRect:(NSRect)dirtyRect {
-  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 2, 2)
-                                                    xRadius:8
-                                                    yRadius:8];
-  [(self.dark ? rgb(0x303B50) : rgb(0xDAE6F9)) setFill];
+  if (self.section)
+    return;
+  NSRect rect = NSInsetRect(self.bounds, 1, 2);
+  NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:10 yRadius:10];
+  [(self.dark ? rgb(0x202C34) : rgb(0xDCEFFA)) setFill];
   [p fill];
+  [(self.dark ? rgb(0x354A58) : rgb(0xAAD5F0)) setStroke];
+  p.lineWidth = .8;
+  [p stroke];
+  NSRect bar = NSMakeRect(NSMinX(rect) + 4, NSMidY(rect) - 11, 3, 22);
+  NSBezierPath *accent = [NSBezierPath bezierPathWithRoundedRect:bar xRadius:1.5 yRadius:1.5];
+  [rgb(0x00A8EF) setFill];
+  [accent fill];
 }
 @end
 @interface NCLayout : NSView
@@ -224,8 +326,19 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 @property(strong) NSTextField *brand, *welcome, *subhead, *status, *sessionLabel, *hint, *historyHeading,
     *sideEmpty, *keyHint, *contextHint;
 @property(strong) NCMark *brandMark, *welcomeMark;
+@property(strong) NSTextField *brandSub, *historyCount, *emptySub, *sidebarStatus;
+@property(strong) NSView *searchFrame, *footerDivider, *sidebarDot;
+@property(strong) NCSideIcon *plusIcon, *renameIcon, *settingsIcon;
+@property BOOL refreshingRows;
 @property(strong) NSView *headerLine, *sideLine, *composerShadow, *stateDot;
-@property(strong) NSButton *modelButton;
+@property(strong) NSButton *modelButton, *headerModel;
+@property(strong) NCodeSnowView *snow;
+@property(strong) NCodeRateBadge *rateBadge;
+@property NSUInteger accountRevision;
+@property NSTimeInterval lastRateQuery;
+@property BOOL rateRefreshPending;
+@property(strong) CAGradientLayer *mainGradient, *sideGradient;
+@property BOOL modelListDone;
 @property(strong) NSArray<NSButton *> *suggestions;
 @property(strong) NSSearchField *search;
 @property(strong, getter=sessionCreationButton) NSButton *newButton;
@@ -349,10 +462,36 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [self.main.topAnchor constraintEqualToAnchor:self.root.topAnchor],
     [self.main.bottomAnchor constraintEqualToAnchor:self.root.bottomAnchor]
   ]];
+  self.main.wantsLayer = self.side.wantsLayer = YES;
+  self.mainGradient = [CAGradientLayer layer];
+  self.sideGradient = [CAGradientLayer layer];
+  self.mainGradient.startPoint = CGPointMake(.45, 1);
+  self.mainGradient.endPoint = CGPointMake(.45, 0);
+  self.sideGradient.startPoint = CGPointMake(0, 1);
+  self.sideGradient.endPoint = CGPointMake(1, 0);
+  [self.main.layer insertSublayer:self.mainGradient atIndex:0];
+  [self.side.layer insertSublayer:self.sideGradient atIndex:0];
+  self.snow = [[NCodeSnowView alloc] initWithFrame:NSZeroRect];
+  [self.main addSubview:self.snow];
   self.root.didLayout = ^{
     [weak frames];
   };
   self.brand = label(@"Codex NCode", 17, YES);
+  self.brandSub = label(@"", 11, NO);
+  self.historyCount = label(@"", 11, YES);
+  self.historyCount.alignment = NSTextAlignmentRight;
+  self.emptySub = label(@"", 11, NO);
+  self.sidebarStatus = label(@"", 11, NO);
+  self.rateBadge = [[NCodeRateBadge alloc] initWithFrame:NSZeroRect];
+  self.searchFrame = [NSView new];
+  self.footerDivider = [NSView new];
+  self.sidebarDot = [NSView new];
+  self.plusIcon = [NCSideIcon new];
+  self.plusIcon.kind = @"plus";
+  self.renameIcon = [NCSideIcon new];
+  self.renameIcon.kind = @"edit";
+  self.settingsIcon = [NCSideIcon new];
+  self.settingsIcon.kind = @"settings";
   self.brandMark = [NCMark new];
   self.historyHeading = label(@"", 11, YES);
   self.sideEmpty = label(@"", 12, NO);
@@ -364,21 +503,29 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.search = [NSSearchField new];
   self.search.delegate = self;
   self.search.font = [NSFont systemFontOfSize:13];
+  self.search.bordered = NO;
+  self.search.bezeled = NO;
+  self.search.drawsBackground = NO;
+  self.search.focusRingType = NSFocusRingTypeNone;
+  self.search.sendsSearchStringImmediately = YES;
   self.table = [NSTableView new];
   self.table.headerView = nil;
   self.table.backgroundColor = NSColor.clearColor;
-  self.table.rowHeight = 38;
+  self.table.rowHeight = 55;
   self.table.intercellSpacing = NSMakeSize(0, 2);
   self.table.dataSource = self;
   self.table.delegate = self;
   self.table.selectionHighlightStyle = NSTableViewSelectionHighlightStyleRegular;
+  self.table.focusRingType = NSFocusRingTypeNone;
   NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:@"item"];
   [self.table addTableColumn:col];
   self.table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
   self.listScroll = [self scroll:self.table];
   for (NSView *v in @[
-         self.brandMark, self.brand, self.newButton, self.search, self.historyHeading, self.listScroll,
-         self.sideEmpty, self.renameButton, self.settingsButton
+         self.brandMark,      self.brand,        self.brandSub,       self.newButton,     self.plusIcon,
+         self.searchFrame,    self.search,       self.historyHeading, self.historyCount,  self.listScroll,
+         self.sideEmpty,      self.emptySub,     self.footerDivider,  self.renameButton,  self.renameIcon,
+         self.settingsButton, self.settingsIcon, self.sidebarDot,     self.sidebarStatus, self.rateBadge
        ])
     [self.side addSubview:v];
   self.toggleButton = btn(@"◫", self, @selector(toggle:));
@@ -393,7 +540,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.contextHint.alignment = NSTextAlignmentCenter;
   self.keyHint = label(@"", 11, NO);
   self.keyHint.alignment = NSTextAlignmentRight;
-  self.modelButton = btn(@"", self, @selector(settings:));
+  self.modelButton = btn(@"", self, @selector(chooseModel:));
+  self.headerModel = btn(@"", self, @selector(chooseModel:));
   self.modelButton.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
   self.suggestions = @[
     btn(@"", self, @selector(suggest:)), btn(@"", self, @selector(suggest:)),
@@ -435,9 +583,9 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
                                              name:NSTextDidChangeNotification
                                            object:self.input];
   for (NSView *v in @[
-         self.headerLine, self.toggleButton, self.sessionLabel, self.folderButton, self.chatScroll,
-         self.welcomeMark, self.welcome, self.subhead, self.contextHint, self.copyButton, self.composerShadow,
-         self.composerBox, self.stateDot, self.status, self.spinner
+         self.headerLine, self.toggleButton, self.sessionLabel, self.headerModel, self.folderButton,
+         self.chatScroll, self.welcomeMark, self.welcome, self.subhead, self.contextHint, self.copyButton,
+         self.composerShadow, self.composerBox, self.stateDot, self.status, self.spinner
        ])
     [self.main addSubview:v];
   for (NSButton *b in self.suggestions)
@@ -448,21 +596,40 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   CGFloat W = self.root.bounds.size.width, H = self.root.bounds.size.height;
   CGFloat S = self.collapsed ? 0 : 246, M = W - S;
   self.side.hidden = self.collapsed;
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  self.mainGradient.frame = CGRectMake(0, 0, M, H);
+  self.sideGradient.frame = CGRectMake(0, 0, 246, H);
+  [CATransaction commit];
+  self.snow.frame = NSMakeRect(0, 64, M, MAX(0, H - 64));
   self.sideLine.hidden = self.collapsed;
   self.sideLine.frame = NSMakeRect(S - 1, 0, 1, H);
-  self.brandMark.frame = NSMakeRect(18, 16, 31, 31);
-  self.brand.frame = NSMakeRect(58, 18, 176, 27);
-  self.newButton.frame = NSMakeRect(14, 68, 218, 40);
-  self.search.frame = NSMakeRect(16, 123, 214, 29);
-  self.historyHeading.frame = NSMakeRect(19, 174, 208, 20);
-  self.listScroll.frame = NSMakeRect(10, 203, 226, MAX(20, H - 320));
-  self.sideEmpty.frame = NSMakeRect(20, 206, 206, 24);
-  self.renameButton.frame = NSMakeRect(14, H - 89, 218, 33);
-  self.settingsButton.frame = NSMakeRect(14, H - 49, 218, 36);
+  self.brandMark.frame = NSMakeRect(17, 19, 40, 40);
+  self.brand.frame = NSMakeRect(68, 18, 164, 24);
+  self.brandSub.frame = NSMakeRect(69, 43, 161, 17);
+  self.newButton.frame = NSMakeRect(14, 80, 218, 42);
+  self.plusIcon.frame = NSMakeRect(26, 91, 20, 20);
+  self.searchFrame.frame = NSMakeRect(14, 135, 218, 35);
+  self.search.frame = NSMakeRect(23, 142, 201, 23);
+  self.historyHeading.frame = NSMakeRect(20, 187, 172, 18);
+  self.historyCount.frame = NSMakeRect(191, 187, 36, 18);
+  self.listScroll.frame = NSMakeRect(10, 213, 226, MAX(20, H - 372));
+  self.sideEmpty.frame = NSMakeRect(20, 230, 206, 23);
+  self.emptySub.frame = NSMakeRect(20, 256, 207, 36);
+  self.footerDivider.frame = NSMakeRect(16, H - 151, 214, 1);
+  self.rateBadge.frame = NSMakeRect(13, H - 142, 220, 53);
+  self.renameButton.frame = NSMakeRect(188, H - 80, 44, 37);
+  self.renameIcon.frame = NSMakeRect(200, H - 72, 20, 20);
+  self.settingsButton.frame = NSMakeRect(14, H - 80, self.sid.length ? 164 : 218, 37);
+  self.settingsIcon.frame = NSMakeRect(27, H - 72, 20, 20);
+  self.sidebarDot.frame = NSMakeRect(22, H - 27, 7, 7);
+  self.sidebarStatus.frame = NSMakeRect(39, H - 34, 190, 20);
   CGFloat G = MAX(24, (M - 760) / 2), CW = M - 2 * G;
   self.headerLine.frame = NSMakeRect(0, 62, M, 1);
   self.toggleButton.frame = NSMakeRect(16, 14, 34, 32);
-  self.sessionLabel.frame = NSMakeRect(64, 18, MAX(86, M - 278), 27);
+  self.headerModel.hidden = M < 660;
+  self.headerModel.frame = NSMakeRect(M - 378, 13, 170, 35);
+  self.sessionLabel.frame = NSMakeRect(64, 18, MAX(86, M - (self.headerModel.hidden ? 278 : 453)), 27);
   self.folderButton.frame = NSMakeRect(M - 199, 13, 181, 35);
   CGFloat center = MAX(86, H * .31 - 22);
   self.welcomeMark.frame = NSMakeRect((M - 62) / 2, center, 62, 62);
@@ -518,6 +685,19 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
       [NSAppearance appearanceNamed:d ? NSAppearanceNameVibrantDark : NSAppearanceNameAqua];
   paint(self.root, d ? rgb(0x101010) : rgb(0xF7F9FD), 0);
   paint(self.side, d ? rgb(0x171717) : rgb(0xEDF1F8), 0);
+  self.sideGradient.colors = @[
+    (__bridge id)(d ? rgb(0x1C2027) : rgb(0xF5F7FB)).CGColor,
+    (__bridge id)(d ? rgb(0x151619) : rgb(0xE8EDF5)).CGColor
+  ];
+  self.mainGradient.colors = @[
+    (__bridge id)(d ? rgb(0x171D26) : rgb(0xF0F5FC)).CGColor,
+    (__bridge id)(d ? rgb(0x101010) : rgb(0xF7F9FD)).CGColor
+  ];
+  self.mainGradient.locations = @[ @0, @1 ];
+  self.sideGradient.locations = @[ @0, @1 ];
+  self.snow.snowEnabled = self.prefs.snowEnabled;
+  self.rateBadge.dark = d;
+  self.rateBadge.language = self.prefs.language;
   paint(self.main, d ? rgb(0x101010) : rgb(0xF7F9FD), 0);
   paint(self.sideLine, d ? rgb(0x2E3034) : rgb(0xDCE4EF), 0);
   paint(self.headerLine, d ? rgb(0x2E3034) : rgb(0xE0E7F1), 0);
@@ -525,12 +705,30 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   paint(self.composerBox, d ? rgb(0x242629) : rgb(0xFFFFFF), 21);
   self.composerBox.layer.borderColor = (d ? rgb(0x45484D) : rgb(0xCDD9EB)).CGColor;
   self.composerBox.layer.borderWidth = 1;
-  paint(self.newButton, d ? rgb(0x2D3035) : rgb(0xD9E7FB), 10);
+  paint(self.newButton, d ? rgb(0x00A8EF) : rgb(0x087FC5), 11);
   self.newButton.layer.borderWidth = 1;
-  self.newButton.layer.borderColor = (d ? rgb(0x41454B) : rgb(0xBECFE8)).CGColor;
+  self.newButton.layer.borderColor = (d ? rgb(0x3BBDF6) : rgb(0x087FC5)).CGColor;
+  paint(self.searchFrame, d ? rgb(0x222326) : rgb(0xFFFFFF), 9);
+  self.searchFrame.layer.borderWidth = 1;
+  self.searchFrame.layer.borderColor = (d ? rgb(0x383B40) : rgb(0xCED7E4)).CGColor;
+  paint(self.footerDivider, d ? rgb(0x32353A) : rgb(0xD5DDE9), 0);
+  self.brandSub.textColor = self.historyCount.textColor = self.emptySub.textColor =
+      self.sidebarStatus.textColor = self.muted;
+  self.brandSub.stringValue = [self L:@"Рабочее пространство" en:@"Developer workspace"];
+  self.emptySub.stringValue = [self L:@"Начни новый разговор с Codex" en:@"Start a new chat with Codex"];
+  self.plusIcon.ink = NSColor.whiteColor;
+  self.renameIcon.ink = self.muted;
+  self.settingsIcon.ink = self.fg;
+  [self.plusIcon setNeedsDisplay:YES];
+  [self.renameIcon setNeedsDisplay:YES];
+  [self.settingsIcon setNeedsDisplay:YES];
   paint(self.sendButton, d ? rgb(0x00A8EF) : rgb(0x375E9B), 13);
   paint(self.folderButton, d ? rgb(0x25272B) : rgb(0xE5ECF7), 10);
   paint(self.modelButton, d ? rgb(0x32353A) : rgb(0xEDF2F9), 9);
+  paint(self.headerModel, d ? rgb(0x222C38) : rgb(0xE5EEFB), 10);
+  self.headerModel.layer.borderWidth = .75;
+  self.headerModel.layer.borderColor = (d ? rgb(0x354A61) : rgb(0xCDDAEC)).CGColor;
+  self.headerModel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
   paint(self.settingsButton, d ? rgb(0x24262A) : rgb(0xE1E9F6), 10);
   self.brandMark.dark = self.welcomeMark.dark = d;
   [self.brandMark setNeedsDisplay:YES];
@@ -539,7 +737,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.historyHeading.textColor = self.sideEmpty.textColor = self.contextHint.textColor =
       self.keyHint.textColor = self.muted;
   self.historyHeading.stringValue = [self L:@"ИСТОРИЯ" en:@"HISTORY"];
-  self.sideEmpty.stringValue = [self L:@"Здесь появятся твои сессии" en:@"Your sessions will appear here"];
+  self.sideEmpty.stringValue = [self L:@"Пока нет сессий" en:@"No sessions yet"];
+  self.sideEmpty.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
   self.keyHint.stringValue = @"Shift + ↵";
   NSArray *names = @[
     [self L:@"⌘  Изучить проект" en:@"⌘  Explore project"], [self L:@"◇  Найти ошибки" en:@"◇  Review code"],
@@ -564,21 +763,32 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.hint.stringValue = [self L:@"Сообщение для Codex…" en:@"Message Codex…"];
   self.input.toolTip = [self L:@"Enter: отправить. Shift+Enter: новая строка."
                             en:@"Enter to send. Shift+Enter for a new line."];
-  self.welcome.stringValue = [self L:@"Можем начинать" en:@"Ready when you are"];
+  [self refreshGreeting];
   self.subhead.stringValue = [self L:@"Что будем создавать сегодня?" en:@"What shall we build today?"];
   self.search.placeholderString = [self L:@"Поиск по истории" en:@"Search history"];
-  self.newButton.title = [self L:@"＋    Новая сессия" en:@"＋    New session"];
-  self.renameButton.title = [self L:@"Переименовать" en:@"Rename"];
-  self.settingsButton.title = [self L:@"⚙   Настройки" en:@"⚙   Settings"];
+  self.newButton.title = [self L:@"Новая сессия" en:@"New session"];
+  self.newButton.font = [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
+  self.renameButton.title = @"";
+  self.renameButton.toolTip = [self L:@"Переименовать текущую сессию" en:@"Rename current session"];
+  [self.renameButton setAccessibilityLabel:self.renameButton.toolTip];
+  self.settingsButton.title = [self L:@"Настройки" en:@"Settings"];
   self.copyButton.title = [self L:@"Копировать код" en:@"Copy code"];
   self.toggleButton.toolTip = [self L:@"Свернуть или раскрыть историю" en:@"Show or hide history"];
   for (NSButton *b in
        @[ self.newButton, self.renameButton, self.settingsButton, self.toggleButton, self.copyButton ])
-    colorButton(b, self.fg);
+    colorButton(b, b == self.newButton ? NSColor.whiteColor : self.fg);
   [self sync];
   [self render];
 }
+- (void)refreshGreeting {
+  self.rateBadge.preferredName = self.prefs.displayName;
+  NSString *nickname = self.prefs.displayName.length ? self.prefs.displayName : self.rateBadge.accountName;
+  self.welcome.stringValue =
+      nickname.length ? [NSString stringWithFormat:[self L:@"Доброго, %@!" en:@"Hello, %@!"], nickname]
+                      : [self L:@"Доброго!" en:@"Hello!"];
+}
 - (void)sync {
+  [self refreshGreeting];
   self.hint.hidden = self.input.string.length > 0;
   self.sendButton.title = self.busy ? @"■" : @"↑";
   self.sendButton.toolTip =
@@ -587,15 +797,26 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.newButton.enabled = self.renameButton.enabled = self.folderButton.enabled =
       !self.busy && !self.loading;
   self.renameButton.enabled = self.renameButton.enabled && self.sid.length;
+  self.renameButton.hidden = self.renameIcon.hidden = !self.sid.length;
+  NSRect settingFrame = self.settingsButton.frame;
+  settingFrame.size.width = self.sid.length ? 164 : 218;
+  self.settingsButton.frame = settingFrame;
+  paint(self.sidebarDot, self.ready ? rgb(0x68C99B) : rgb(0x7E8792), 3.5);
+  self.sidebarStatus.stringValue = self.ready ? [self L:@"Codex подключён" en:@"Codex connected"]
+                                              : [self L:@"Codex не подключён" en:@"Codex disconnected"];
+  self.sidebarStatus.toolTip = self.phase;
   self.sendButton.enabled =
       self.ready && !self.loading && !self.stopPending && (!self.sid.length || self.resumed);
   self.settingsButton.enabled = !self.busy && !self.loading;
-  self.modelButton.enabled = self.settingsButton.enabled;
-  self.modelButton.title = [NSString
-      stringWithFormat:@"%@  ⌄", self.prefs.modelID.length && [self.models containsObject:self.prefs.modelID]
-                                     ? self.prefs.modelID
-                                     : @"Codex"];
+  self.modelButton.enabled = self.headerModel.enabled = self.settingsButton.enabled;
+  NSString *shown = self.prefs.modelID.length && [self.models containsObject:self.prefs.modelID]
+                        ? self.prefs.modelID
+                        : [self L:@"Модель Codex" en:@"Codex model"];
+  self.modelButton.title = self.headerModel.title = [shown stringByAppendingString:@"  ⌄"];
+  self.modelButton.toolTip = self.headerModel.toolTip = [self L:@"Выбрать модель для следующего запроса"
+                                                             en:@"Choose the model for the next request"];
   colorButton(self.modelButton, self.fg);
+  colorButton(self.headerModel, self.fg);
   self.contextHint.stringValue =
       [NSString stringWithFormat:@"%@: %@", [self L:@"Рабочая папка" en:@"Workspace"],
                                  self.cwd.lastPathComponent.length ? self.cwd.lastPathComponent : @"/"];
@@ -642,9 +863,30 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [r addObject:@{@"group" : str(g[@"title"])}];
     [r addObjectsFromArray:arr(g[@"sessions"])];
   }
+  NSUInteger selected = NSNotFound, count = 0;
+  for (NSUInteger i = 0; i < r.count; i++)
+    if (r[i][@"id"]) {
+      count++;
+      if ([r[i][@"id"] isEqual:self.sid])
+        selected = i;
+    }
   self.rows = r;
-  self.sideEmpty.hidden = r.count > 0;
+  self.historyCount.stringValue = [NSString stringWithFormat:@"%lu", (unsigned long)count];
+  self.sideEmpty.hidden = self.emptySub.hidden = count > 0;
+  self.sideEmpty.stringValue = self.search.stringValue.length
+                                   ? [self L:@"Ничего не найдено" en:@"No matches"]
+                                   : [self L:@"Пока нет сессий" en:@"No sessions yet"];
+  self.emptySub.stringValue = self.search.stringValue.length
+                                  ? [self L:@"Попробуй другой запрос" en:@"Try another search"]
+                                  : [self L:@"Начни новый разговор с Codex"
+                                         en:@"Start a new chat with Codex"];
+  self.refreshingRows = YES;
   [self.table reloadData];
+  if (selected != NSNotFound)
+    [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:selected] byExtendingSelection:NO];
+  else
+    [self.table deselectAll:nil];
+  self.refreshingRows = NO;
 }
 - (void)composerChanged:(NSNotification *)n {
   self.hint.hidden = self.input.string.length > 0;
@@ -656,31 +898,76 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t {
   return (NSInteger)self.rows.count;
 }
+- (CGFloat)tableView:(NSTableView *)tableView heightOfRow:(NSInteger)i {
+  return self.rows[i][@"group"] ? 27 : 55;
+}
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)col row:(NSInteger)i {
   NSDictionary *r = self.rows[i];
   BOOL group = r[@"group"] != nil;
   NSView *row = [NSView new];
-  NSTextField *f = label(str(group ? r[@"group"] : r[@"title"]), group ? 11 : 13, group);
-  f.textColor = group ? self.muted : self.fg;
-  f.toolTip = str(r[@"title"]);
-  f.translatesAutoresizingMaskIntoConstraints = NO;
-  [row addSubview:f];
+  row.autoresizingMask = NSViewWidthSizable;
+  NSTextField *title = label(str(group ? r[@"group"] : r[@"title"]), group ? 11 : 13, group);
+  title.textColor = group ? self.muted : self.fg;
+  title.toolTip = str(r[@"title"]);
+  if (!group)
+    title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+  title.translatesAutoresizingMaskIntoConstraints = NO;
+  [row addSubview:title];
+  if (group) {
+    [NSLayoutConstraint activateConstraints:@[
+      [title.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:10],
+      [title.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-9],
+      [title.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
+    ]];
+    return row;
+  }
+  NCSideIcon *icon = [NCSideIcon new];
+  icon.kind = @"chat";
+  icon.ink = self.muted;
+  NSTextField *preview = label(@"", 11, NO);
+  preview.textColor = self.muted;
+  NSString *folder = str(r[@"cwd"]).lastPathComponent;
+  NSString *time = @"";
+  if ([r[@"updatedAt"] isKindOfClass:NSNumber.class]) {
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.locale =
+        [NSLocale localeWithLocaleIdentifier:[self.prefs.language isEqual:@"en"] ? @"en_US" : @"ru_RU"];
+    formatter.dateStyle = NSDateFormatterNoStyle;
+    formatter.timeStyle = NSDateFormatterShortStyle;
+    time = [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[r[@"updatedAt"] doubleValue]]];
+  }
+  preview.stringValue =
+      folder.length ? (time.length ? [NSString stringWithFormat:@"%@  ·  %@", folder, time] : folder) : time;
+  preview.toolTip = str(r[@"cwd"]);
+  icon.translatesAutoresizingMaskIntoConstraints = preview.translatesAutoresizingMaskIntoConstraints = NO;
+  [row addSubview:icon];
+  [row addSubview:preview];
   [NSLayoutConstraint activateConstraints:@[
-    [f.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:group ? 9 : 18],
-    [f.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-9],
-    [f.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
+    [icon.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:13],
+    [icon.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+    [icon.widthAnchor constraintEqualToConstant:20], [icon.heightAnchor constraintEqualToConstant:20],
+    [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:8],
+    [title.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-8],
+    [title.topAnchor constraintEqualToAnchor:row.topAnchor constant:10],
+    [preview.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+    [preview.trailingAnchor constraintEqualToAnchor:title.trailingAnchor],
+    [preview.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:3]
   ]];
   return row;
 }
-- (NSTableRowView *)tableView:(NSTableView *)t rowViewForRow:(NSInteger)i {
+- (NSTableRowView *)tableView:(NSTableView *)tableView rowViewForRow:(NSInteger)i {
   NCRow *row = [NCRow new];
   row.dark = self.dark;
+  row.section = self.rows[i][@"group"] != nil;
   return row;
 }
 - (BOOL)tableView:(NSTableView *)t shouldSelectRow:(NSInteger)i {
-  return !self.busy && !self.loading && i >= 0 && [self.rows[i] objectForKey:@"id"] != nil;
+  return (self.refreshingRows || (!self.busy && !self.loading)) && i >= 0 &&
+         [self.rows[i] objectForKey:@"id"] != nil;
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)n {
+  if (self.refreshingRows)
+    return;
   NSInteger i = self.table.selectedRow;
   if (i < 0 || i >= (NSInteger)self.rows.count || self.busy || self.loading)
     return;
@@ -785,6 +1072,12 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.ready = NO;
   self.lastCLIError = nil;
   [self.models removeAllObjects];
+  self.modelListDone = NO;
+  self.accountRevision++;
+  self.lastRateQuery = 0;
+  self.rateRefreshPending = NO;
+  [self.rateBadge updateAccount:@{}];
+  [self.rateBadge updateLimits:@{}];
   self.busy = self.loading = self.stopPending = NO;
   [self.listedCursors removeAllObjects];
   [self.pendingApprovals removeAllObjects];
@@ -869,10 +1162,16 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   [self.engine request:@"model/list"
                 params:p
             completion:^(NSDictionary *r, NSError *err) {
-              if (gen != self.connection || err)
+              if (gen != self.connection)
                 return;
+              if (err) {
+                self.modelListDone = YES;
+                [self sync];
+                return;
+              }
               for (NSDictionary *entry in arr(r[@"data"])) {
-                if (![entry isKindOfClass:NSDictionary.class] || [entry[@"hidden"] boolValue])
+                if (![entry isKindOfClass:NSDictionary.class] ||
+                    ([entry[@"hidden"] isKindOfClass:NSNumber.class] && [entry[@"hidden"] boolValue]))
                   continue;
                 NSString *i = str(entry[@"model"]);
                 if (!i.length)
@@ -885,6 +1184,9 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
               NSString *next = str(r[@"nextCursor"]);
               if (next.length)
                 [self loadModels:next visited:visited];
+              else
+                self.modelListDone = YES;
+              [self sync];
             }];
 }
 - (void)openSession:(NSDictionary *)r {
@@ -1111,6 +1413,61 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [self upsert:i role:@"diff" text:s append:NO];
   }
 }
+// Account and usage are read only through the user's local Codex app-server.
+- (void)requestRateLimits:(BOOL)force {
+  if (!self.ready)
+    return;
+  NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+  NSTimeInterval delay = 60 - (now - self.lastRateQuery);
+  NSUInteger gen = self.connection, revision = self.accountRevision;
+  if (!force && delay > 0) {
+    if (self.rateRefreshPending)
+      return;
+    self.rateRefreshPending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                     if (gen != self.connection || revision != self.accountRevision)
+                       return;
+                     self.rateRefreshPending = NO;
+                     [self requestRateLimits:NO];
+                   });
+    return;
+  }
+  self.lastRateQuery = now;
+  [self.engine request:@"account/rateLimits/read"
+                params:@{}
+            completion:^(NSDictionary *result, NSError *error) {
+              if (gen != self.connection || revision != self.accountRevision)
+                return;
+              if (!error)
+                [self.rateBadge updateLimits:result];
+            }];
+}
+- (void)readAccount {
+  if (!self.ready)
+    return;
+  NSUInteger gen = self.connection, revision = ++self.accountRevision;
+  self.rateRefreshPending = NO;
+  self.lastRateQuery = 0;
+  [self.rateBadge updateAccount:@{}];
+  [self.rateBadge updateLimits:@{}];
+  [self.engine request:@"account/read"
+                params:@{@"refreshToken" : @NO}
+            completion:^(NSDictionary *r, NSError *e) {
+              if (gen != self.connection || revision != self.accountRevision)
+                return;
+              if (!e) {
+                [self.rateBadge updateAccount:r];
+                [self refreshGreeting];
+              }
+              if (!e && [r[@"requiresOpenaiAuth"] isKindOfClass:NSNumber.class] &&
+                  [r[@"requiresOpenaiAuth"] boolValue] && (!r[@"account"] || r[@"account"] == NSNull.null) &&
+                  !self.busy)
+                [self state:[self L:@"Вход не выполнен. В терминале запусти codex login, затем проверь CLI."
+                                 en:@"Not signed in. Run codex login in Terminal, then check CLI."]];
+              [self requestRateLimits:YES];
+            }];
+}
 - (void)event:(NSDictionary *)ev {
   NSString *m = str(ev[@"method"]);
   NSDictionary *p = dict(ev[@"params"]);
@@ -1123,21 +1480,17 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [self state:[self L:@"Codex подключён" en:@"Codex connected"]];
     [self listPage:nil];
     [self loadModels:nil visited:[NSMutableSet set]];
-    NSUInteger gen = self.connection;
-    [self.engine request:@"account/read"
-                  params:@{@"refreshToken" : @NO}
-              completion:^(NSDictionary *r, NSError *e) {
-                if (self.connection == gen && !e && [r[@"requiresOpenaiAuth"] boolValue] &&
-                    (!r[@"account"] || r[@"account"] == NSNull.null) && !self.busy)
-                  [self state:[self L:@"Вход не выполнен. В терминале запусти codex login, затем проверь CLI."
-                                   en:@"Not signed in. Run codex login in Terminal, then check CLI."]];
-              }];
+    [self readAccount];
     return;
   }
   if ([m isEqual:@"ncode/closed"]) {
     self.ready = self.busy = self.loading = self.stopPending = self.resumed = NO;
     self.revision++;
     self.connection++;
+    self.accountRevision++;
+    self.rateRefreshPending = NO;
+    [self.rateBadge updateAccount:@{}];
+    [self.rateBadge updateLimits:@{}];
     self.tid = nil;
     [self.pendingApprovals removeAllObjects];
     NSString *reason =
@@ -1158,6 +1511,14 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
                                            [self L:@"Неподдерживаемый запрос отклонён"
                                                 en:@"Unsupported request declined"],
                                            str(p[@"method"])]];
+    return;
+  }
+  if ([m isEqual:@"account/updated"]) {
+    [self readAccount];
+    return;
+  }
+  if ([m isEqual:@"account/rateLimits/updated"]) {
+    [self requestRateLimits:NO];
     return;
   }
   NSString *s = str(p[@"threadId"]);
@@ -1185,6 +1546,7 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   } else if ([m isEqual:@"turn/completed"]) {
     NSDictionary *t = dict(p[@"turn"]);
     self.completedTurn = str(t[@"id"]);
+    [self requestRateLimits:NO];
     self.busy = self.loading = self.stopPending = NO;
     self.tid = nil;
     NSString *err = str(dict(t[@"error"])[@"message"]);
@@ -1451,10 +1813,85 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     });
   });
 }
+- (NSMenu *)modelMenu {
+  NSMenu *menu = [NSMenu new];
+  menu.autoenablesItems = NO;
+  NSMenuItem *heading = [[NSMenuItem alloc] initWithTitle:[self L:@"МОДЕЛЬ ДЛЯ НОВОГО ЗАПРОСА"
+                                                               en:@"MODEL FOR NEXT REQUEST"]
+                                                   action:nil
+                                            keyEquivalent:@""];
+  heading.enabled = NO;
+  [menu addItem:heading];
+  NSMenuItem *def = [[NSMenuItem alloc] initWithTitle:[self L:@"По умолчанию Codex" en:@"Codex default"]
+                                               action:@selector(applyModel:)
+                                        keyEquivalent:@""];
+  def.target = self;
+  def.enabled = YES;
+  def.representedObject = @"";
+  def.state =
+      [self.models containsObject:self.prefs.modelID] ? NSControlStateValueOff : NSControlStateValueOn;
+  [menu addItem:def];
+  [menu addItem:NSMenuItem.separatorItem];
+  for (NSString *model in self.models) {
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:model
+                                                  action:@selector(applyModel:)
+                                           keyEquivalent:@""];
+    item.target = self;
+    item.enabled = YES;
+    item.representedObject = model;
+    item.state = [model isEqual:self.prefs.modelID] ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:item];
+  }
+  if (!self.models.count) {
+    NSString *reason = !self.ready ? [self L:@"Подключи Codex" en:@"Connect Codex first"]
+                       : self.modelListDone
+                           ? [self L:@"Каталог моделей недоступен" en:@"No models available in catalogue"]
+                           : [self L:@"Загрузка каталога…" en:@"Loading model catalogue…"];
+    NSMenuItem *empty = [[NSMenuItem alloc] initWithTitle:reason action:nil keyEquivalent:@""];
+    empty.enabled = NO;
+    [menu addItem:empty];
+  }
+  if (self.ready) {
+    [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *refresh = [[NSMenuItem alloc] initWithTitle:[self L:@"Обновить список моделей"
+                                                                 en:@"Refresh model list"]
+                                                     action:@selector(refreshModels:)
+                                              keyEquivalent:@""];
+    refresh.target = self;
+    refresh.enabled = YES;
+    [menu addItem:refresh];
+  }
+  return menu;
+}
+- (void)chooseModel:(NSButton *)sender {
+  NSMenu *menu = [self modelMenu];
+  [menu popUpMenuPositioningItem:nil
+                      atLocation:NSMakePoint(0, sender.isFlipped ? NSHeight(sender.bounds) : 0)
+                          inView:sender];
+}
+- (void)applyModel:(NSMenuItem *)item {
+  if (self.busy || self.loading)
+    return;
+  NSString *model = str(item.representedObject);
+  if (model.length && ![self.models containsObject:model])
+    return;
+  self.prefs.modelID = model;
+  [self state:[NSString stringWithFormat:@"%@: %@", [self L:@"Модель" en:@"Model"],
+                                         model.length ? model
+                                                      : [self L:@"По умолчанию Codex" en:@"Codex default"]]];
+}
+- (void)refreshModels:(id)sender {
+  if (!self.ready)
+    return;
+  self.modelListDone = NO;
+  [self.models removeAllObjects];
+  [self sync];
+  [self loadModels:nil visited:[NSMutableSet set]];
+}
 - (void)settings:(id)sender {
   NSAlert *a = [NSAlert new];
   a.messageText = [self L:@"Настройки NCode" en:@"NCode settings"];
-  NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 488, 300)];
+  NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 488, 380)];
   NSArray *labels = @[
     [self L:@"Исполняемый файл Codex" en:@"Codex executable"],
     [self L:@"Папка по умолчанию" en:@"Default folder"], [self L:@"Тема" en:@"Appearance"],
@@ -1463,12 +1900,12 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   ];
   for (NSUInteger i = 0; i < labels.count; i++) {
     NSTextField *l = label(labels[i], 12, NO);
-    l.frame = NSMakeRect(0, 265 - i * 40, 158, 22);
+    l.frame = NSMakeRect(0, 345 - i * 40, 158, 22);
     [panel addSubview:l];
   }
   NSMutableArray *fields = [NSMutableArray new];
   for (int i = 0; i < 2; i++) {
-    NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(162, 266 - i * 40, 267, 24)];
+    NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(162, 346 - i * 40, 267, 24)];
     f.tag = 101 + i;
     f.stringValue = i ? self.prefs.defaultFolder : self.prefs.cliPath;
     if (!i)
@@ -1476,29 +1913,42 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
     [panel addSubview:f];
     [fields addObject:f];
     NSButton *b = [NSButton buttonWithTitle:@"…" target:self action:@selector(pickPath:)];
-    b.frame = NSMakeRect(435, 263 - i * 40, 44, 28);
+    b.frame = NSMakeRect(435, 343 - i * 40, 44, 28);
     b.tag = i + 1;
     [panel addSubview:b];
   }
-  NSPopUpButton *theme = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(162, 182, 192, 28) pullsDown:NO];
+  NSPopUpButton *theme = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(162, 262, 192, 28) pullsDown:NO];
   [theme addItemsWithTitles:@[ [self L:@"Тёмная" en:@"Dark"], [self L:@"Светлая" en:@"Light"] ]];
   [theme selectItemAtIndex:self.dark ? 0 : 1];
   [panel addSubview:theme];
-  NSPopUpButton *font = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(162, 142, 192, 28) pullsDown:NO];
+  NSPopUpButton *font = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(162, 222, 192, 28) pullsDown:NO];
   for (int i = 11; i <= 28; i++)
     [font addItemWithTitle:[NSString stringWithFormat:@"%d", i]];
   [font selectItemWithTitle:[NSString stringWithFormat:@"%.0f", self.prefs.fontSize]];
   [panel addSubview:font];
-  NSPopUpButton *lang = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(162, 102, 192, 28) pullsDown:NO];
+  NSPopUpButton *lang = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(162, 182, 192, 28) pullsDown:NO];
   [lang addItemsWithTitles:@[ @"Русский", @"English" ]];
   [lang selectItemAtIndex:[self.prefs.language isEqual:@"en"] ? 1 : 0];
   [panel addSubview:lang];
-  NSPopUpButton *model = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(162, 62, 267, 28) pullsDown:NO];
+  NSPopUpButton *model = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(162, 142, 267, 28) pullsDown:NO];
   [model addItemWithTitle:[self L:@"По умолчанию Codex" en:@"Codex default"]];
   [model addItemsWithTitles:self.models];
   if ([self.models containsObject:self.prefs.modelID])
     [model selectItemWithTitle:self.prefs.modelID];
   [panel addSubview:model];
+  NSTextField *nicknameLabel = label([self L:@"Твой ник" en:@"Your nickname"], 12, NO);
+  nicknameLabel.frame = NSMakeRect(0, 105, 158, 22);
+  [panel addSubview:nicknameLabel];
+  NSTextField *nickname = [[NSTextField alloc] initWithFrame:NSMakeRect(162, 106, 267, 24)];
+  nickname.stringValue = self.prefs.displayName;
+  nickname.placeholderString = [self L:@"Имя аккаунта" en:@"Account name"];
+  [panel addSubview:nickname];
+  NSButton *snowToggle = [NSButton checkboxWithTitle:[self L:@"Снежная анимация" en:@"Seasonal snowfall"]
+                                              target:nil
+                                              action:nil];
+  snowToggle.state = self.prefs.snowEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+  snowToggle.frame = NSMakeRect(0, 55, 460, 24);
+  [panel addSubview:snowToggle];
   NSButton *check = [NSButton buttonWithTitle:[self L:@"Проверить CLI" en:@"Check CLI"]
                                        target:self
                                        action:@selector(testCLI:)];
@@ -1532,6 +1982,8 @@ static NSString *const NCPanelRole = @"NCodePanelRole";
   self.prefs.language = lang.indexOfSelectedItem ? @"en" : @"ru";
   self.prefs.fontSize = font.titleOfSelectedItem.doubleValue;
   self.prefs.modelID = model.indexOfSelectedItem > 0 ? model.titleOfSelectedItem : @"";
+  self.prefs.snowEnabled = snowToggle.state == NSControlStateValueOn;
+  self.prefs.displayName = nickname.stringValue;
   self.prefs.defaultFolder = folder.length ? folder : NSHomeDirectory();
   self.prefs.cliPath = path;
   if (!self.sid.length)

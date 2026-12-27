@@ -1,5 +1,23 @@
 #import "NCodeSettings.h"
 #import <math.h>
+static NSString *NCodeNickname(NSString *value) {
+    if (![value isKindOfClass:NSString.class]) return @"";
+    NSCharacterSet *separators=NSCharacterSet.whitespaceAndNewlineCharacterSet;
+    NSArray *parts=[value componentsSeparatedByCharactersInSet:separators];
+    NSMutableArray *words=[NSMutableArray new];
+    for (NSString *part in parts) if (part.length) [words addObject:part];
+    NSString *clean=[words componentsJoinedByString:@" "];
+    if (clean.length>64) {
+        NSUInteger end=0;
+        while(end<clean.length) {
+            NSRange r=[clean rangeOfComposedCharacterSequenceAtIndex:end];
+            if (NSMaxRange(r)>64) break;
+            end=NSMaxRange(r);
+        }
+        clean=[clean substringToIndex:end];
+    }
+    return clean;
+}
 @implementation NCodeSettings { NSUserDefaults *_d; }
 - (instancetype)init { return [self initWithDefaults:NSUserDefaults.standardUserDefaults]; }
 - (instancetype)initWithDefaults:(NSUserDefaults *)defaults {
@@ -16,6 +34,10 @@
 - (void)setDefaultFolder:(NSString *)defaultFolder { [_d setObject:defaultFolder.length ? defaultFolder : NSHomeDirectory() forKey:@"NCode.defaultFolder"]; }
 - (NSString *)modelID { return [_d stringForKey:@"NCode.modelID"] ?: @""; }
 - (void)setModelID:(NSString *)modelID { [_d setObject:modelID ?: @"" forKey:@"NCode.modelID"]; }
+- (NSString *)displayName { return NCodeNickname([_d stringForKey:@"NCode.displayName"]); }
+- (void)setDisplayName:(NSString *)displayName { [_d setObject:NCodeNickname(displayName) forKey:@"NCode.displayName"]; }
+- (BOOL)snowEnabled { [_d registerDefaults:@{@"NCode.snowEnabled":@YES}]; return [_d boolForKey:@"NCode.snowEnabled"]; }
+- (void)setSnowEnabled:(BOOL)snowEnabled { [_d setBool:snowEnabled forKey:@"NCode.snowEnabled"]; }
 - (CGFloat)fontSize { double v=[_d doubleForKey:@"NCode.fontSize"]; return (v>=10 && v<=32)?v:15; }
 - (void)setFontSize:(CGFloat)fontSize { [_d setDouble:isfinite(fontSize)?MAX(10,MIN(32,fontSize)):15 forKey:@"NCode.fontSize"]; }
 @end

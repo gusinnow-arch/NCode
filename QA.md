@@ -19,3 +19,6 @@ The preceding version of this same AppKit source was built successfully on the M
 
 ## 1.1 visual revision
 The transcript uses custom native rounded backgrounds around rendered text: cyan user message on the right, graphite Codex message on the left. Additional UI tests inspect the real rendered text role attributes, panel bounds, right/left geometry, colors, visible stream, and compact-window layout. These tests run before the release job.
+
+## 1.2 usability and account widgets
+Added a redesigned history sidebar, two visible model switchers backed by the returned server model catalog, optional lightweight native snow animation, local nickname and greeting, and 5-hour / weekly remaining percentages from the Codex app-server response. Rate windows are mapped by their actual durations; missing or invalid values display a dash. The updated UI test uses a synthetic account and exact fixture model/rate-limit responses, verifies both percentages, greeting, visible model controls, and exercises selected-model turns, default-model turns, resume and stop. No real account data is included in screenshots.
